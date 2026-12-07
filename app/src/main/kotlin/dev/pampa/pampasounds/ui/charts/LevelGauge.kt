@@ -12,21 +12,31 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.pampa.pampasounds.ui.format.formatDb
 import dev.pampa.pampasounds.ui.theme.CautionDb
 import dev.pampa.pampasounds.ui.theme.DangerDb
@@ -39,13 +49,13 @@ private const val GaugeMin = 20f
 private const val GaugeMax = 120f
 private const val StartAngle = 150f
 private const val SweepAngle = 240f
+private const val AccessiblePaceNanos = 1_000_000_000L
+private val ScaleMarks = listOf(20, 40, 60, 80, 100, 120)
 
 /**
- * Il misuratore: un arco da 20 a 120 dB con le tre zone, il livello di adesso e il massimo.
- *
- * Le zone stanno sempre sulla pista, appena accennate, perche' la domanda vera davanti a un numero
- * e' "e' tanto?": l'arco risponde prima che si legga la cifra. Il segno del massimo resta li' mentre
- * il livello scende, come la lancetta trascinata di un fonometro analogico.
+ * Sound level arc gauge (20–120 dB) with safe/caution/danger zones and peak hold marker.
+ * Isolates live 8 Hz drawing via `graphicsLayer()` and paces TalkBack semantics updates to <= 1 Hz
+ * with `clearAndSetSemantics` so microphone ticks never cause 8 Hz `checkForSemanticsChanges` thrashing.
  */
 @Composable
 fun LevelGauge(
@@ -56,29 +66,52 @@ fun LevelGauge(
   palette: LevelPalette,
   modifier: Modifier = Modifier,
 ) {
+  val locale = fluidFormatLocale()
   val target = if (levelDb.isNaN()) GaugeMin else levelDb.toFloat().coerceIn(GaugeMin, GaugeMax)
-  val animated by animateFloatAsState(target, animationSpec = FluidMotion.snappy(), label = "gauge")
+  val animatedState = animateFloatAsState(target, animationSpec = FluidMotion.snappy(), label = "gauge")
   val trackAlpha = 0.22f
   val markerColor = MaterialTheme.colorScheme.onSurface
   val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
   val measurer = rememberTextMeasurer()
-  val description = "${formatDb(levelDb)} $unit"
+  val scaleLayouts = remember(measurer, labelStyle) {
+    ScaleMarks.map { db -> db to measurer.measure(db.toString(), labelStyle) }
+  }
+
+  // Pace accessibility value & caption to at most 1 Hz during live 8 Hz ticks while updating immediately on NaN transitions.
+  var accessibleLevel by remember { mutableDoubleStateOf(levelDb) }
+  var accessibleCaption by remember { mutableStateOf(caption) }
+  var lastAccessibleNanos by remember { mutableLongStateOf(Long.MIN_VALUE) }
+  LaunchedEffect(levelDb, unit, caption) {
+    val nowNanos = System.nanoTime()
+    val stateEdge = levelDb.isNaN() != accessibleLevel.isNaN()
+    if (stateEdge || lastAccessibleNanos == Long.MIN_VALUE || nowNanos - lastAccessibleNanos >= AccessiblePaceNanos) {
+      accessibleLevel = levelDb
+      accessibleCaption = caption
+      lastAccessibleNanos = nowNanos
+    }
+  }
+  val accessibleDescription = "${formatDb(accessibleLevel, locale = locale)} $unit, $accessibleCaption"
 
   BoxWithConstraints(
     modifier = modifier
       .fillMaxWidth()
       .aspectRatio(1.3f)
-      .semantics { contentDescription = description },
+      .clearAndSetSemantics { contentDescription = accessibleDescription },
   ) {
     val strokeDp = 16.dp
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(
+      Modifier
+        .fillMaxSize()
+        .graphicsLayer(),
+    ) {
+      val animated = animatedState.value
       val stroke = strokeDp.toPx()
       val radius = min((size.width - stroke) / 2f, (size.height - stroke) / 1.5f)
       val center = Offset(size.width / 2f, stroke / 2f + radius)
       val arcSize = Size(radius * 2, radius * 2)
       val topLeft = Offset(center.x - radius, center.y - radius)
 
-      fun arc(from: Float, to: Float, color: androidx.compose.ui.graphics.Color, cap: StrokeCap) {
+      fun arc(from: Float, to: Float, color: Color, cap: StrokeCap) {
         val a = angleFor(from)
         drawArc(color, a, angleFor(to) - a, false, topLeft, arcSize, style = Stroke(stroke, cap = cap))
       }
@@ -86,7 +119,14 @@ fun LevelGauge(
       arc(GaugeMin, CautionDb.toFloat(), palette.safe.copy(alpha = trackAlpha), StrokeCap.Butt)
       arc(CautionDb.toFloat(), DangerDb.toFloat(), palette.caution.copy(alpha = trackAlpha), StrokeCap.Butt)
       arc(DangerDb.toFloat(), GaugeMax, palette.danger.copy(alpha = trackAlpha), StrokeCap.Butt)
-      if (!levelDb.isNaN()) arc(GaugeMin, animated.coerceAtLeast(GaugeMin + 0.5f), palette.colorFor(animated.toDouble()), StrokeCap.Round)
+      if (!levelDb.isNaN()) {
+        arc(
+          GaugeMin,
+          animated.coerceAtLeast(GaugeMin + 0.5f),
+          palette.colorFor(animated.toDouble()),
+          StrokeCap.Round,
+        )
+      }
 
       if (!maxDb.isNaN()) {
         val angle = Math.toRadians(angleFor(maxDb.toFloat().coerceIn(GaugeMin, GaugeMax)).toDouble())
@@ -101,10 +141,9 @@ fun LevelGauge(
         )
       }
 
-      drawScaleLabels(center, radius - stroke * 1.9f, measurer, labelStyle)
+      drawScaleLabels(center, radius - stroke * 1.9f, scaleLayouts)
     }
 
-    // Il centro dell'arco sta sotto il centro del riquadro di (h − tratto) / 6: il testo ci va sopra.
     val shift = (maxHeight - strokeDp) / 6
     Column(
       modifier = Modifier
@@ -114,7 +153,7 @@ fun LevelGauge(
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
       Text(
-        text = formatDb(levelDb),
+        text = formatDb(levelDb, locale = locale),
         style = FluidTextStyles.largeNumeric,
         color = MaterialTheme.colorScheme.onSurface,
       )
@@ -137,16 +176,12 @@ private fun angleFor(db: Float): Float = StartAngle + (db - GaugeMin) / (GaugeMa
 private fun DrawScope.drawScaleLabels(
   center: Offset,
   radius: Float,
-  measurer: androidx.compose.ui.text.TextMeasurer,
-  style: androidx.compose.ui.text.TextStyle,
+  layouts: List<Pair<Int, TextLayoutResult>>,
 ) {
-  var db = GaugeMin.toInt()
-  while (db <= GaugeMax.toInt()) {
+  for ((db, layout) in layouts) {
     val angle = Math.toRadians(angleFor(db.toFloat()).toDouble())
-    val layout = measurer.measure(db.toString(), style)
     val x = center.x + (cos(angle) * radius).toFloat() - layout.size.width / 2f
     val y = center.y + (sin(angle) * radius).toFloat() - layout.size.height / 2f
     drawText(layout, topLeft = Offset(x, y))
-    db += 20
   }
 }

@@ -1,16 +1,10 @@
 package dev.pampa.pampasounds.ui.session
 
 import android.content.Intent
-import dev.pampa.pampasounds.dsp.dbfsToSpl
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,11 +15,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
+import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
 import dev.antigravity.fluidengine.ui.fluid.FluidLoadingBlock
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuOpensOn
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
@@ -38,6 +34,12 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidNotificationHostState
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.icons.Delete
+import dev.antigravity.fluidengine.ui.fluid.icons.Edit
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.IosShare
+import dev.antigravity.fluidengine.ui.fluid.icons.MoreHoriz
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -46,6 +48,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidMetricTile
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import dev.pampa.pampasounds.AppContainer
+import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.data.SampleEntity
 import dev.pampa.pampasounds.data.SessionDetail
 import dev.pampa.pampasounds.data.bands
@@ -55,6 +58,7 @@ import dev.pampa.pampasounds.dsp.DoseCriterion
 import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.NoiseDose
 import dev.pampa.pampasounds.dsp.ThirdOctave
+import dev.pampa.pampasounds.dsp.dbfsToSpl
 import dev.pampa.pampasounds.ui.charts.BandChart
 import dev.pampa.pampasounds.ui.charts.LevelLineChart
 import dev.pampa.pampasounds.ui.charts.TimeLabel
@@ -65,20 +69,19 @@ import dev.pampa.pampasounds.ui.format.formatDb
 import dev.pampa.pampasounds.ui.format.formatDuration
 import dev.pampa.pampasounds.ui.format.formatHourMinute
 import dev.pampa.pampasounds.ui.format.formatPercent
+import dev.pampa.pampasounds.ui.format.formatSampleRateKhz
 import dev.pampa.pampasounds.ui.format.formatSessionStart
-import dev.pampa.pampasounds.ui.format.label
-import dev.pampa.pampasounds.ui.format.shortLabel
+import dev.pampa.pampasounds.ui.format.labelRes
 import dev.pampa.pampasounds.ui.format.unitLabel
 import dev.pampa.pampasounds.ui.theme.LevelPalette
 import dev.pampa.pampasounds.ui.theme.rememberLevelPalette
 import kotlinx.coroutines.launch
 
-/** Una sessione salvata, per intero: grafico, numeri, dose, spettro medio, e il CSV. */
+/** Saved session detail: timeline chart, stats, NIOSH/OSHA exposure, average spectrum and export. */
 @Composable
 fun SessionScreen(
   container: AppContainer,
   sessionId: Long,
-  bottomInset: Dp,
   onBack: () -> Unit,
 ) {
   val detail by remember(sessionId) { container.sessions.observeDetail(sessionId) }
@@ -87,6 +90,7 @@ fun SessionScreen(
     value = container.sessions.samples(sessionId)
   }
   val palette = rememberLevelPalette()
+  val locale = fluidFormatLocale()
   val context = LocalContext.current
   val notifications = LocalFluidNotificationHostState.current
   val scope = rememberCoroutineScope()
@@ -95,7 +99,16 @@ fun SessionScreen(
   var confirmDelete by remember { mutableStateOf(false) }
 
   val current = detail
-  val title = current?.session?.let { it.name ?: formatSessionStart(it.startedAt) } ?: "Sessione"
+  val formattedStart = current?.session?.let { formatSessionStart(it.startedAt) }
+  val title = current?.session?.name ?: formattedStart ?: stringResource(R.string.session_default_title)
+  val exportSubject = stringResource(R.string.session_export_subject, title)
+  val exportChooser = stringResource(R.string.session_export_chooser)
+  val exportFailedTitle = stringResource(R.string.session_export_failed_title)
+  val exportFailedUnknown = stringResource(R.string.session_export_failed_unknown)
+  val exportCsvLabel = stringResource(R.string.action_export_csv)
+  val renameLabel = stringResource(R.string.action_rename)
+  val deleteLabel = stringResource(R.string.action_delete)
+  val moreLabel = stringResource(R.string.action_more)
 
   fun export() {
     val session = current?.session ?: return
@@ -105,13 +118,18 @@ fun SessionScreen(
           val send = Intent(Intent.ACTION_SEND)
             .setType("text/csv")
             .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, "Pampa Sounds — $title")
+            .putExtra(Intent.EXTRA_SUBJECT, exportSubject)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          context.startActivity(Intent.createChooser(send, "Esporta la sessione"))
+          context.startActivity(Intent.createChooser(send, exportChooser))
         }
         .onFailure {
           notifications?.show(
-            FluidNotification(id = "export-failed", title = "Esportazione non riuscita", message = it.message ?: "Errore sconosciuto", tone = FluidNotificationTone.Error),
+            FluidNotification(
+              id = "export-failed",
+              title = exportFailedTitle,
+              message = it.message ?: exportFailedUnknown,
+              tone = FluidNotificationTone.Error,
+            ),
           )
         }
     }
@@ -119,23 +137,22 @@ fun SessionScreen(
 
   FluidScreen(
     title = title,
-    subtitle = current?.session?.let { "${formatSessionStart(it.startedAt)} · ${formatDuration(it.durationSeconds.toLong())}" },
+    subtitle = current?.session?.let { "$formattedStart · ${formatDuration(it.durationSeconds.toLong(), locale)}" },
     onBack = onBack,
-    extraBottomPadding = bottomInset,
+    ambient = remember { FluidAmbient(tone = FluidHeroTone.SecondaryToTertiary) },
     actions = {
-      FluidBarAction(icon = Icons.Rounded.Share, contentDescription = "Esporta CSV", onClick = ::export, enabled = current != null)
+      FluidBarAction(icon = FluidIcons.IosShare, contentDescription = exportCsvLabel, onClick = ::export, enabled = current != null)
       FluidBarAction(
-        icon = Icons.Rounded.MoreHoriz,
-        contentDescription = "Altro",
+        icon = FluidIcons.MoreHoriz,
+        contentDescription = moreLabel,
         onClick = {},
         enabled = current != null,
-        // I tre puntini non fanno altro che aprire il menu: con un tocco, e non solo tenendo premuto.
         opensOn = FluidMenuOpensOn.Tap,
         actions = {
           listOf(
-            FluidContextAction("Rinomina", Icons.Rounded.Edit) { renaming = true },
-            FluidContextAction("Esporta CSV", Icons.Rounded.Share) { export() },
-            FluidContextAction("Elimina", Icons.Rounded.Delete, destructive = true) { confirmDelete = true },
+            FluidContextAction(renameLabel, FluidIcons.Edit) { renaming = true },
+            FluidContextAction(exportCsvLabel, FluidIcons.IosShare) { export() },
+            FluidContextAction(deleteLabel, FluidIcons.Delete, destructive = true) { confirmDelete = true },
           )
         },
       )
@@ -153,12 +170,12 @@ fun SessionScreen(
         selected = weighting,
         onSelect = { weighting = it },
         modifier = Modifier.fillMaxWidth(),
-        label = { "Pesatura ${it.shortLabel()}" },
+        label = { it.unitLabel() },
       )
     }
 
     item(key = "chart") {
-      FluidCard {
+      FluidCard(glass = true) {
         val rows = samples
         if (rows == null || rows.size < 2) {
           FluidLoadingBlock(minHeight = 180.dp)
@@ -170,29 +187,42 @@ fun SessionScreen(
 
     item(key = "tiles") { StatTiles(current, weighting, offset, palette) }
 
-    item(key = "stats-header") { FluidSectionHeader(title = "Livelli", detail = weighting.unitLabel()) }
+    item(key = "stats-header") {
+      FluidSectionHeader(title = stringResource(R.string.session_section_levels), detail = weighting.unitLabel())
+    }
     item(key = "stats") {
       val stats = current.stats[weighting]
-      FluidListGroup {
-        ValueRow("L10", "Superato il 10 % del tempo", stats?.l10?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
+      val slowDetail = stringResource(R.string.session_slow_detail)
+      FluidListGroup(glass = true) {
+        ValueRow("L10", stringResource(R.string.session_l10_detail), stats?.l10?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
         FluidListDivider()
-        ValueRow("L50", "La mediana", stats?.l50?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
+        ValueRow("L50", stringResource(R.string.session_l50_detail), stats?.l50?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
         FluidListDivider()
-        ValueRow("L90", "Il rumore di fondo", stats?.l90?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
+        ValueRow("L90", stringResource(R.string.session_l90_detail), stats?.l90?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
         FluidListDivider()
-        ValueRow("Massimo Slow", "Costante di 1 secondo", stats?.maxSlow?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
+        ValueRow(stringResource(R.string.session_max_slow), slowDetail, stats?.maxSlow?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
         FluidListDivider()
-        ValueRow("Minimo Slow", "Costante di 1 secondo", stats?.minSlow?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
+        ValueRow(stringResource(R.string.session_min_slow), slowDetail, stats?.minSlow?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() })
       }
     }
 
-    item(key = "dose-header") { FluidSectionHeader(title = "Esposizione", detail = "pesatura A") }
+    item(key = "dose-header") {
+      FluidSectionHeader(
+        title = stringResource(R.string.session_section_exposure),
+        detail = stringResource(R.string.session_section_exposure_detail),
+      )
+    }
     item(key = "dose") { DoseGroup(current) }
 
     current.session.bands()?.let { bands ->
-      item(key = "bands-header") { FluidSectionHeader(title = "Spettro medio", detail = "terzi d'ottava, ${weighting.unitLabel()}") }
+      item(key = "bands-header") {
+        FluidSectionHeader(
+          title = stringResource(R.string.session_section_bands),
+          detail = stringResource(R.string.session_section_bands_detail, weighting.unitLabel()),
+        )
+      }
       item(key = "bands") {
-        FluidCard {
+        FluidCard(glass = true) {
           val levels = FloatArray(ThirdOctave.COUNT) {
             (bands[it] + weighting.gainDb(ThirdOctave.centers[it]) + offset).toFloat()
           }
@@ -201,53 +231,68 @@ fun SessionScreen(
       }
     }
 
-    item(key = "info-header") { FluidSectionHeader(title = "Dettagli") }
+    item(key = "info-header") { FluidSectionHeader(title = stringResource(R.string.session_section_details)) }
     item(key = "info") {
       val session = current.session
-      FluidListGroup {
-        ValueRow("Inizio", formatSessionStart(session.startedAt), null, formatClock(session.startedAt))
-        FluidListDivider()
-        ValueRow("Fine", session.endedAt?.let { formatSessionStart(it) } ?: "—", null, session.endedAt?.let { formatClock(it) } ?: "—")
-        FluidListDivider()
+      val micLabel = runCatching { stringResource(CaptureSource.valueOf(session.source).labelRes()) }
+        .getOrDefault(session.source)
+      FluidListGroup(glass = true) {
         ValueRow(
-          "Microfono",
-          runCatching { CaptureSource.valueOf(session.source).label() }.getOrDefault(session.source),
+          stringResource(R.string.session_detail_start),
+          formatSessionStart(session.startedAt),
           null,
-          "${session.sampleRate / 1000.0} kHz".replace('.', ','),
+          formatClock(session.startedAt, locale),
         )
         FluidListDivider()
-        ValueRow("Calibrazione", "Somma tra dBFS e dB SPL", null, "${formatDb(session.offsetDb)} dB")
+        ValueRow(
+          stringResource(R.string.session_detail_end),
+          session.endedAt?.let { formatSessionStart(it) } ?: "—",
+          null,
+          session.endedAt?.let { formatClock(it, locale) } ?: "—",
+        )
+        FluidListDivider()
+        ValueRow(
+          stringResource(R.string.session_detail_mic),
+          micLabel,
+          null,
+          formatSampleRateKhz(session.sampleRate, locale),
+        )
+        FluidListDivider()
+        ValueRow(
+          stringResource(R.string.session_detail_calibration),
+          stringResource(R.string.session_detail_calibration_subtitle),
+          null,
+          "${formatDb(session.offsetDb, locale = locale)} dB",
+        )
       }
     }
     item(key = "footnote") {
-      FluidSectionFootnote("Il CSV contiene un secondo per riga: Leq A, C e Z, massimo e minimo Fast, picco. Valori in dB SPL calibrati.")
+      FluidSectionFootnote(stringResource(R.string.session_footnote))
     }
   }
 
   if (renaming && current != null) {
     FluidPromptAlert(
-      title = "Rinomina",
-      message = "Un nome aiuta a ritrovarla: «Camera, notte», «Ufficio con il condizionatore».",
+      title = stringResource(R.string.session_rename_title),
+      message = stringResource(R.string.session_rename_message),
       onDismissRequest = { renaming = false },
       onConfirm = { name ->
         renaming = false
         scope.launch { container.sessions.rename(sessionId, name) }
       },
       initialValue = current.session.name.orEmpty(),
-      placeholder = formatSessionStart(current.session.startedAt),
-      // Un nome vuoto e' ammesso: toglie il nome, e la sessione torna a chiamarsi con la sua data.
+      placeholder = formattedStart.orEmpty(),
       validate = { FluidPromptValidation.Valid },
     )
   }
 
   if (confirmDelete) {
     DeleteSessionAlert(
-      message = "Il grafico e i dati di questa misura spariscono per sempre.",
+      message = stringResource(R.string.delete_session_message_generic),
       onDismiss = { confirmDelete = false },
       onConfirm = {
         confirmDelete = false
         onBack()
-        // Lo scope dell'app, non quello della schermata: la schermata sta per andarsene.
         container.appScope.launch { container.sessions.delete(sessionId) }
       },
     )
@@ -275,6 +320,7 @@ private fun SessionChart(
     Triple(eq, max, min)
   }
   val last = rows.last().second
+  val locale = fluidFormatLocale()
   LevelLineChart(
     eq = series.first,
     max = series.second,
@@ -282,67 +328,97 @@ private fun SessionChart(
     palette = palette,
     height = 200.dp,
     timeLabels = listOf(
-      TimeLabel(0f, formatHourMinute(startedAt)),
-      TimeLabel(0.5f, formatHourMinute(startedAt + last * 500L)),
-      TimeLabel(1f, formatHourMinute(startedAt + last * 1000L)),
+      TimeLabel(0f, formatHourMinute(startedAt, locale)),
+      TimeLabel(0.5f, formatHourMinute(startedAt + last * 500L, locale)),
+      TimeLabel(1f, formatHourMinute(startedAt + last * 1000L, locale)),
     ),
   )
 }
 
 @Composable
 private fun StatTiles(detail: SessionDetail, weighting: FrequencyWeighting, offset: Double, palette: LevelPalette) {
+  val locale = fluidFormatLocale()
   val stats = detail.stats[weighting]
   val leq = stats?.leq?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
   val max = stats?.maxFast?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
   val min = stats?.minFast?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
   val peak = detail.session.peakDbfs?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
+  val fastLabel = stringResource(R.string.label_fast)
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      FluidMetricTile(label = "Leq", value = formatDb(leq), detail = weighting.unitLabel(), modifier = Modifier.weight(1f), tone = leq?.let { palette.toneFor(it) } ?: FluidTone.Neutral)
-      FluidMetricTile(label = "Massimo", value = formatDb(max), detail = "Fast", modifier = Modifier.weight(1f), tone = max?.let { palette.toneFor(it) } ?: FluidTone.Neutral)
+      FluidMetricTile(
+        label = stringResource(R.string.live_stat_leq),
+        value = formatDb(leq, locale = locale),
+        detail = weighting.unitLabel(),
+        modifier = Modifier.weight(1f),
+        tone = leq?.let { palette.toneFor(it) } ?: FluidTone.Neutral,
+        glass = true,
+      )
+      FluidMetricTile(
+        label = stringResource(R.string.live_stat_max),
+        value = formatDb(max, locale = locale),
+        detail = fastLabel,
+        modifier = Modifier.weight(1f),
+        tone = max?.let { palette.toneFor(it) } ?: FluidTone.Neutral,
+        glass = true,
+      )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      FluidMetricTile(label = "Minimo", value = formatDb(min), detail = "Fast", modifier = Modifier.weight(1f))
-      FluidMetricTile(label = "Picco", value = formatDb(peak), detail = "non pesato", modifier = Modifier.weight(1f))
+      FluidMetricTile(
+        label = stringResource(R.string.live_stat_min),
+        value = formatDb(min, locale = locale),
+        detail = fastLabel,
+        modifier = Modifier.weight(1f),
+        glass = true,
+      )
+      FluidMetricTile(
+        label = stringResource(R.string.live_stat_peak),
+        value = formatDb(peak, locale = locale),
+        detail = stringResource(R.string.live_stat_peak_detail),
+        modifier = Modifier.weight(1f),
+        glass = true,
+      )
     }
   }
 }
 
 @Composable
 private fun DoseGroup(detail: SessionDetail) {
+  val locale = fluidFormatLocale()
   val niosh = detail.session.doseNiosh ?: 0.0
   val osha = detail.session.doseOsha ?: 0.0
   val duration = detail.session.durationSeconds
-  FluidListGroup {
+  FluidListGroup(glass = true) {
     FluidListRow(
-      title = "Dose NIOSH",
-      subtitle = "85 dB(A) per 8 ore, scambio 3 dB",
-      badge = { FluidStatusBadge(label = formatPercent(niosh), tone = doseTone(niosh)) },
+      title = stringResource(R.string.live_dose_niosh),
+      subtitle = stringResource(R.string.session_dose_niosh_detail),
+      badge = { FluidStatusBadge(label = formatPercent(niosh, locale), tone = doseTone(niosh)) },
     )
     FluidListDivider()
     FluidListRow(
-      title = "Dose OSHA",
-      subtitle = "90 dB(A) per 8 ore, scambio 5 dB",
-      badge = { FluidStatusBadge(label = formatPercent(osha), tone = doseTone(osha)) },
+      title = stringResource(R.string.live_dose_osha),
+      subtitle = stringResource(R.string.session_dose_osha_detail),
+      badge = { FluidStatusBadge(label = formatPercent(osha, locale), tone = doseTone(osha)) },
     )
     FluidListDivider()
     FluidListRow(
-      title = "TWA su 8 ore (NIOSH)",
-      subtitle = "Il livello costante che darebbe la stessa dose",
-      badge = { FluidRowValue(NoiseDose.timeWeightedAverage(niosh, DoseCriterion.Niosh)?.let { "${formatDb(it)} dB(A)" } ?: "—") },
+      title = stringResource(R.string.session_twa_title),
+      subtitle = stringResource(R.string.session_twa_detail),
+      badge = { FluidRowValue(NoiseDose.timeWeightedAverage(niosh, DoseCriterion.Niosh)?.let { "${formatDb(it, locale = locale)} dB(A)" } ?: "—") },
     )
     FluidListDivider()
     FluidListRow(
-      title = "Proiezione su 8 ore",
-      subtitle = "Se l'ambiente restasse com'era durante la misura",
-      badge = { FluidRowValue(if (duration < 60) "—" else formatPercent(NoiseDose.projected(niosh, duration))) },
+      title = stringResource(R.string.session_projected_title),
+      subtitle = stringResource(R.string.session_projected_detail),
+      badge = { FluidRowValue(if (duration < 60) "—" else formatPercent(NoiseDose.projected(niosh, duration), locale)) },
     )
   }
 }
 
 @Composable
 private fun ValueRow(title: String, subtitle: String, value: Double?, text: String? = null) {
-  FluidListRow(title = title, subtitle = subtitle, badge = { FluidRowValue(text ?: formatDb(value)) })
+  val locale = fluidFormatLocale()
+  FluidListRow(title = title, subtitle = subtitle, badge = { FluidRowValue(text ?: formatDb(value, locale = locale)) })
 }
 
 private fun doseTone(percent: Double): FluidTone = when {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -27,18 +29,29 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-/** Un'etichetta dell'asse del tempo: dove sta (0…1) e cosa dice. */
+/** Time axis label positioned along 0..1. */
 data class TimeLabel(val fraction: Float, val text: String)
 
+private class LineChartScratch {
+  val bandPath = Path()
+  val linePath = Path()
+  val fillPath = Path()
+  var bEq = FloatArray(0)
+  var bMax = FloatArray(0)
+  var bMin = FloatArray(0)
+
+  fun ensureBuckets(buckets: Int) {
+    if (bEq.size != buckets) {
+      bEq = FloatArray(buckets)
+      bMax = FloatArray(buckets)
+      bMin = FloatArray(buckets)
+    }
+  }
+}
+
 /**
- * Il livello nel tempo: la linea del Leq e, dietro, la fascia fra minimo e massimo.
- *
- * Quando i punti sono piu' dei pixel si raggruppano: il Leq del gruppo e' la media *energetica*
- * (non quella dei numeri: un colpo forte deve restare visibile anche a un'ora per schermo), il
- * massimo e il minimo sono quelli del gruppo. Le soglie di 70 e 85 dB sono tratteggiate nei colori
- * delle zone, cosi' la domanda "quanto e' stato sopra il rischio" ha una risposta a colpo d'occhio.
- *
- * Valori in dB SPL, NaN dove manca il dato.
+ * Sound level timeline: energetic Leq curve with optional Fast min–max envelope and 70/85 dB thresholds.
+ * Uses `graphicsLayer()` and reusable `Path`/bucket buffers to avoid per-frame allocations during live updates.
  */
 @Composable
 fun LevelLineChart(
@@ -55,11 +68,13 @@ fun LevelLineChart(
   val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
   val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
   val measurer = rememberTextMeasurer()
+  val scratch = remember { LineChartScratch() }
 
   Canvas(
     modifier = modifier
       .fillMaxWidth()
-      .height(height),
+      .height(height)
+      .graphicsLayer(),
   ) {
     val gutterLeft = 30.dp.toPx()
     val gutterBottom = if (timeLabels.isEmpty()) 4.dp.toPx() else 18.dp.toPx()
@@ -67,11 +82,12 @@ fun LevelLineChart(
     val plotHeight = size.height - gutterBottom
     if (eq.isEmpty() || plotWidth <= 0f) return@Canvas
 
-    // Raggruppamento: al massimo un punto ogni due pixel.
     val buckets = max(1, min(eq.size, (plotWidth / 2f).toInt()))
-    val bEq = FloatArray(buckets) { Float.NaN }
-    val bMax = FloatArray(buckets) { Float.NaN }
-    val bMin = FloatArray(buckets) { Float.NaN }
+    scratch.ensureBuckets(buckets)
+    val bEq = scratch.bEq
+    val bMax = scratch.bMax
+    val bMin = scratch.bMin
+
     for (b in 0 until buckets) {
       val from = (b.toLong() * eq.size / buckets).toInt()
       val to = max(from + 1, ((b + 1).toLong() * eq.size / buckets).toInt())
@@ -90,7 +106,7 @@ fun LevelLineChart(
         if (!top.isNaN() && (hi.isNaN() || top > hi)) hi = top
         if (!bottom.isNaN() && (lo.isNaN() || bottom < lo)) lo = bottom
       }
-      if (count > 0) bEq[b] = powerToDb(power / count).toFloat()
+      bEq[b] = if (count > 0) powerToDb(power / count).toFloat() else Float.NaN
       bMax[b] = hi
       bMin[b] = lo
     }
@@ -112,7 +128,6 @@ fun LevelLineChart(
     fun y(db: Float) = plotHeight - (db - lo) / (hi - lo) * plotHeight
     fun x(index: Int) = gutterLeft + if (buckets == 1) plotWidth / 2f else index * plotWidth / (buckets - 1)
 
-    // Griglia e scala.
     val step = if (hi - lo > 60f) 20 else 10
     var level = (ceil(lo / step) * step).toInt()
     while (level <= hi) {
@@ -135,9 +150,9 @@ fun LevelLineChart(
       }
     }
 
-    // Fascia min–max.
     if (max != null || min != null) {
-      val band = Path()
+      val band = scratch.bandPath
+      band.rewind()
       var open = false
       for (b in 0 until buckets) {
         if (bMax[b].isNaN()) continue
@@ -154,9 +169,10 @@ fun LevelLineChart(
       }
     }
 
-    // Linea del Leq, con un'ombra di riempimento verso il basso.
-    val line = Path()
-    val fill = Path()
+    val line = scratch.linePath
+    val fill = scratch.fillPath
+    line.rewind()
+    fill.rewind()
     var started = false
     var lastX = 0f
     var firstX = 0f
@@ -181,7 +197,10 @@ fun LevelLineChart(
       fill.lineTo(lastX, plotHeight)
       fill.lineTo(firstX, plotHeight)
       fill.close()
-      drawPath(fill, Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.18f), lineColor.copy(alpha = 0f)), endY = plotHeight))
+      drawPath(
+        fill,
+        Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.18f), lineColor.copy(alpha = 0f)), endY = plotHeight),
+      )
       drawPath(line, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 

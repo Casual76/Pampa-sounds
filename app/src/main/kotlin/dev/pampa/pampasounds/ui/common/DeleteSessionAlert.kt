@@ -1,13 +1,13 @@
 package dev.pampa.pampasounds.ui.common
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.pampa.pampasounds.R
 
 /**
- * La conferma prima di eliminare una sessione, la stessa dallo Storico e dal dettaglio: un avviso
- * centrato a due azioni, quella che distrugge in rosso. [message] dice di quale sessione si parla e che
- * i dati non tornano; [onConfirm] non chiude l'avviso, che lo possiede chi lo mostra.
+ * Confirmation alert before deleting a session, shared by History and Session detail.
  */
 @Composable
 fun DeleteSessionAlert(
@@ -17,11 +17,15 @@ fun DeleteSessionAlert(
 ) {
   FluidAlert(
     onDismissRequest = onDismiss,
-    title = "Eliminare la sessione?",
+    title = stringResource(R.string.delete_session_title),
     message = message,
     actions = listOf(
-      FluidAlertAction("Annulla", onClick = onDismiss),
-      FluidAlertAction("Elimina", onClick = onConfirm, emphasis = FluidAlertAction.Emphasis.Destructive),
+      FluidAlertAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+      FluidAlertAction(
+        stringResource(R.string.action_delete),
+        onClick = onConfirm,
+        emphasis = FluidAlertAction.Emphasis.Destructive,
+      ),
     ),
   )
 }

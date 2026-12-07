@@ -1,6 +1,7 @@
 package dev.pampa.pampasounds.audio
 
 import android.content.Context
+import android.util.Log
 import dev.pampa.pampasounds.data.SessionEntity
 import dev.pampa.pampasounds.data.SessionRepository
 import dev.pampa.pampasounds.data.SessionResult
@@ -115,8 +116,12 @@ class MeterEngine(
 
   init {
     scope.launch(Dispatchers.IO) {
-      repository.recoverUnfinished()
-      for (write in writes) runCatching { write() }
+      runCatching { repository.recoverUnfinished() }
+        .onFailure { Log.e(TAG, "Failed to recover unfinished sessions", it) }
+      for (write in writes) {
+        runCatching { write() }
+          .onFailure { Log.e(TAG, "Database write failed", it) }
+      }
     }
     scope.launch {
       settings.preferences.collect { prefs ->
@@ -282,6 +287,7 @@ class MeterEngine(
   }
 
   private companion object {
+    const val TAG = "MeterEngine"
     const val RECENT_TICKS = 30 * TICKS_PER_SECOND
     const val FLUSH_EVERY_SECONDS = 10
   }

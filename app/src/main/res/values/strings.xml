@@ -1,7 +1,256 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">Pampa Sounds</string>
-  <string name="meter_channel_name">Misura in corso</string>
-  <string name="meter_channel_description">Il livello sonoro in tempo reale mentre l\'app misura in background.</string>
-  <string name="meter_notification_stop">Ferma</string>
+
+  <!-- Navigation tabs -->
+  <string name="tab_live">Measure</string>
+  <string name="tab_spectrum">Spectrum</string>
+  <string name="tab_history">History</string>
+  <string name="tab_settings">Settings</string>
+
+  <!-- Common actions & labels -->
+  <string name="action_cancel">Cancel</string>
+  <string name="action_delete">Delete</string>
+  <string name="action_rename">Rename</string>
+  <string name="action_export_csv">Export CSV</string>
+  <string name="action_more">More</string>
+  <string name="action_open_settings">Open Settings</string>
+  <string name="action_start_measuring">Start measuring</string>
+  <string name="action_new_measurement">New measurement</string>
+  <string name="action_stop_and_save">Stop and save</string>
+  <string name="label_now">now</string>
+  <string name="label_fast">Fast</string>
+  <string name="label_slow">Slow</string>
+  <string name="label_weighting_short">Weighting %1$s</string>
+  <string name="date_today">today</string>
+  <string name="date_yesterday">yesterday</string>
+  <string name="date_today_title">Today</string>
+  <string name="date_yesterday_title">Yesterday</string>
+
+  <!-- Welcome & What's New -->
+  <string name="welcome_privacy_note">Audio is analyzed on this device only. Nothing is recorded or uploaded unless you enable encrypted sync.</string>
+  <string name="welcome_feature_meter_title">Real-time sound level meter</string>
+  <string name="welcome_feature_meter_text">IEC 61672 A, C and Z weightings, Fast and Slow time constants, Leq, L10/L50/L90 and NIOSH/OSHA dose.</string>
+  <string name="welcome_feature_spectrum_title">Live spectrum &amp; waterfall</string>
+  <string name="welcome_feature_spectrum_text">8192-point FFT, IEC 61260 1/3-octave bands, dominant pitch detection and 20-second spectrogram.</string>
+  <string name="welcome_feature_history_title">Sessions &amp; export</string>
+  <string name="welcome_feature_history_text">Keep every measurement with its timeline, average spectrum and exportable reports.</string>
+  <string name="welcome_feature_calibration_title">Microphone calibration</string>
+  <string name="welcome_feature_calibration_text">Fine-tune against a reference sound level meter up to ±30 dB.</string>
+  <string name="whats_new_glass_title">Liquid Glass 4.0</string>
+  <string name="whats_new_glass_text">Updated Fluid Engine 4.0 visual system with adaptive transparency, live refraction and smoother animations.</string>
+  <string name="whats_new_tabs_title">Instant tabs &amp; tablet navigation</string>
+  <string name="whats_new_tabs_text">Tabs stay alive as you switch, with an adaptive rail and layout on tablets.</string>
+  <string name="whats_new_i18n_title">Italian &amp; English</string>
+  <string name="whats_new_i18n_text">Full localization for numbers, dates, musical notes and every screen.</string>
+  <string name="whats_new_appearance_title">Full appearance settings</string>
+  <string name="whats_new_appearance_text">Choose pure black AMOLED, accent colors, dynamic colors and glass clarity.</string>
+
+  <!-- Permissions -->
+  <string name="permission_mic_reason">Needed to measure ambient sound levels and analyze the live spectrum from your microphone.</string>
+  <string name="permission_notifications_reason">Shows the live decibel level and a quick Stop button while measuring in the background.</string>
+
+  <!-- Meter foreground service -->
+  <string name="meter_channel_name">Active measurement</string>
+  <string name="meter_channel_description">Real-time sound level while measuring in the background.</string>
+  <string name="meter_notification_stop">Stop</string>
+  <string name="meter_notification_starting_title">Starting measurement…</string>
+  <string name="meter_notification_starting_text">Opening microphone</string>
+
+  <!-- Live screen -->
+  <string name="live_title">Measure</string>
+  <string name="live_subtitle_measuring">Measuring for %1$s</string>
+  <string name="live_subtitle_stopped">Stopped: showing the last measurement</string>
+  <string name="live_subtitle_failed">Measurement interrupted</string>
+  <string name="live_subtitle_idle">Ambient sound level in decibels</string>
+  <string name="live_gauge_no_signal">No signal</string>
+  <string name="live_gauge_tap_start">Tap Start to measure</string>
+  <string name="live_control_caption_measuring">Keeps running with the screen off. Saved automatically to History.</string>
+  <string name="live_control_caption_idle">Runs in the background with a notification to stop it.</string>
+  <string name="live_notice_mic_blocked_title">Microphone blocked</string>
+  <string name="live_notice_mic_blocked_body">Microphone permission was denied. Enable it in the app\'s system settings.</string>
+  <string name="live_notice_mic_denied_title">Microphone needed</string>
+  <string name="live_notice_mic_denied_body">Without microphone access the app cannot measure sound levels. Tap Start again to allow it.</string>
+  <string name="live_notice_mic_busy_title">Microphone in use</string>
+  <string name="live_notice_mic_busy_body">Another app (a call or recorder) is using the microphone: only silence is arriving right now.</string>
+  <string name="live_notice_digital_silence_title">No signal from microphone</string>
+  <string name="live_notice_digital_silence_body">Only digital zeros are arriving: this happens on an emulator or when the system withholds microphone input.</string>
+  <string name="live_notice_failed_title">Measurement interrupted</string>
+  <string name="live_notice_failed_permission">Microphone permission is missing.</string>
+  <string name="live_notice_failed_lost">The microphone closed mid-measurement. Everything measured so far has been saved.</string>
+  <string name="live_notice_failed_generic">Could not open the microphone. Try again in a moment.</string>
+  <string name="live_section_stats">Statistics</string>
+  <string name="live_section_stats_detail">Weighting %1$s, %2$s</string>
+  <string name="live_stat_leq">Leq</string>
+  <string name="live_stat_leq_detail">energy average</string>
+  <string name="live_stat_max">Maximum</string>
+  <string name="live_stat_min">Minimum</string>
+  <string name="live_stat_peak">Peak</string>
+  <string name="live_stat_peak_detail">unweighted</string>
+  <string name="live_section_recent">Last 30 seconds</string>
+  <string name="live_recent_empty">The chart fills up while you measure.</string>
+  <string name="live_recent_seconds_ago">−%1$d s</string>
+  <string name="live_section_exposure">Exposure</string>
+  <string name="live_section_exposure_detail">8-hour basis, A-weighted</string>
+  <string name="live_dose_niosh">NIOSH dose</string>
+  <string name="live_dose_niosh_detail">85 dB(A) for 8 hours, 3 dB exchange rate</string>
+  <string name="live_dose_osha">OSHA dose</string>
+  <string name="live_dose_osha_detail">90 dB(A) for 8 hours, 5 dB exchange rate (US legal limit)</string>
+  <string name="live_dose_projected">If this continues for 8 hours</string>
+  <string name="live_dose_projected_short">Requires at least one minute of measurement</string>
+  <string name="live_dose_projected_detail">Projected NIOSH dose</string>
+  <string name="live_dose_projected_detail_twa">Projected NIOSH dose, TWA %1$s dB(A)</string>
+  <string name="live_section_percentiles">Statistical levels</string>
+  <string name="live_section_percentiles_detail">Fast, %1$s</string>
+  <string name="live_l10_detail">Exceeded 10% of the time: recurring peaks</string>
+  <string name="live_l50_detail">Median: typical ambient level</string>
+  <string name="live_l90_detail">Exceeded 90% of the time: background noise floor</string>
+  <string name="live_section_reference">Reference levels</string>
+  <string name="live_section_reference_detail">dB(A), approximate</string>
+  <string name="live_reference_db">%1$d dB</string>
+  <string name="live_footnote">A phone microphone is not a certified sound level meter: values are estimates, usually within a few decibels. For closer readings, calibrate it in Settings against a reference meter. WHO recommends under 30 dB(A) in a bedroom at night.</string>
+
+  <!-- Reference levels -->
+  <string name="ref_20_label">Near silence</string>
+  <string name="ref_20_example">rustling leaves, recording studio</string>
+  <string name="ref_30_label">Very quiet</string>
+  <string name="ref_30_example">whisper, quiet bedroom at night</string>
+  <string name="ref_40_label">Quiet</string>
+  <string name="ref_40_example">library, refrigerator hum</string>
+  <string name="ref_50_label">Moderate</string>
+  <string name="ref_50_example">quiet office, light rain</string>
+  <string name="ref_60_label">Conversation</string>
+  <string name="ref_60_example">normal voice at one meter, restaurant</string>
+  <string name="ref_70_label">Loud</string>
+  <string name="ref_70_example">vacuum cleaner, city traffic</string>
+  <string name="ref_80_label">Very loud</string>
+  <string name="ref_80_example">heavy traffic, nearby alarm clock</string>
+  <string name="ref_85_label">Hearing risk</string>
+  <string name="ref_85_example">after 8 hours: lawnmower, subway train</string>
+  <string name="ref_100_label">Dangerous</string>
+  <string name="ref_100_example">concert, nightclub: damage in minutes</string>
+  <string name="ref_120_label">Pain threshold</string>
+  <string name="ref_120_example">nearby siren, jet engine</string>
+
+  <!-- Spectrum screen -->
+  <string name="spectrum_title">Spectrum</string>
+  <string name="spectrum_subtitle_dominant">Peak at %1$s</string>
+  <string name="spectrum_subtitle_idle">What frequencies make up the sound</string>
+  <string name="spectrum_empty_measuring_title">Just a moment…</string>
+  <string name="spectrum_empty_measuring_detail">The first spectrum frame arrives after a fifth of a second.</string>
+  <string name="spectrum_empty_idle_title">No spectrum yet</string>
+  <string name="spectrum_empty_idle_detail">Start a measurement to view the room\'s frequencies in real time.</string>
+  <string name="spectrum_mode_lines">Curve</string>
+  <string name="spectrum_mode_bands">1/3 octave</string>
+  <string name="spectrum_caption_live">%1$s · live</string>
+  <string name="spectrum_caption_last">%1$s · last measured spectrum</string>
+  <string name="spectrum_dominant_title">Dominant frequency</string>
+  <string name="spectrum_dominant_subtitle">Highest peak in the spectrum</string>
+  <string name="spectrum_note_title">Musical note</string>
+  <string name="spectrum_note_subtitle">Nearest equal-temperament pitch (A4 = 440 Hz)</string>
+  <string name="spectrum_peak_level_title">Peak bin level</string>
+  <string name="spectrum_peak_level_subtitle">In its FFT bin, %1$s</string>
+  <string name="spectrum_peak_hold_title">Hold peaks</string>
+  <string name="spectrum_peak_hold_subtitle">A thin trace marks recent maxima</string>
+  <string name="spectrum_section_spectrogram">Spectrogram</string>
+  <string name="spectrum_section_spectrogram_detail">last 20 seconds</string>
+  <string name="spectrum_spectrogram_caption">Time flows left, frequencies rise from bottom to top. Flat lines are hums; moving ladders are voices and music.</string>
+  <string name="spectrum_footnote">IEC 61260 1/3-octave bands, %1$d-point FFT at %2$s (resolution %3$s). Below 80 Hz phone microphones roll off, so deep bass is underestimated.</string>
+
+  <!-- History screen -->
+  <string name="history_title">History</string>
+  <string name="history_subtitle_empty">Saved measurements</string>
+  <plurals name="history_subtitle_count">
+    <item quantity="one">%1$d saved session</item>
+    <item quantity="other">%1$d saved sessions</item>
+  </plurals>
+  <string name="history_trace_range_1m">1m</string>
+  <string name="history_trace_range_5m">5m</string>
+  <string name="history_trace_range_15m">15m</string>
+  <string name="history_trace_range_1h">1h</string>
+  <string name="history_trace_range_all">All</string>
+  <string name="history_live_header_measuring">Current measurement</string>
+  <string name="history_live_header_last">Last measurement</string>
+  <string name="history_live_detail">1-second Leq, %1$s</string>
+  <string name="history_live_caption">The line is 1-second Leq; the band spans Fast min to max. Dashed lines at 70 and 85 dB.</string>
+  <string name="history_empty_title">No sessions yet</string>
+  <string name="history_empty_detail">Every measurement you stop is saved here with its chart, statistics and exportable data.</string>
+  <string name="history_row_subtitle">%1$s · Leq %2$s dB(A)</string>
+  <string name="history_row_meta">Max %1$s dB(A)</string>
+  <string name="history_row_meta_dose">Max %1$s dB(A) · dose %2$s</string>
+  <string name="delete_session_title">Delete session?</string>
+  <string name="delete_session_message_named">%1$s: its chart and data will be permanently deleted.</string>
+  <string name="delete_session_message_generic">The chart and data for this measurement will be permanently deleted.</string>
+
+  <!-- Session detail screen -->
+  <string name="session_default_title">Session</string>
+  <string name="session_export_subject">Pampa Sounds — %1$s</string>
+  <string name="session_export_chooser">Export session</string>
+  <string name="session_export_failed_title">Export failed</string>
+  <string name="session_export_failed_unknown">Unknown error</string>
+  <string name="session_section_levels">Levels</string>
+  <string name="session_l10_detail">Exceeded 10% of the time</string>
+  <string name="session_l50_detail">Median</string>
+  <string name="session_l90_detail">Background noise floor</string>
+  <string name="session_max_slow">Maximum Slow</string>
+  <string name="session_min_slow">Minimum Slow</string>
+  <string name="session_slow_detail">1-second time constant</string>
+  <string name="session_section_exposure">Exposure</string>
+  <string name="session_section_exposure_detail">A-weighted</string>
+  <string name="session_dose_niosh_detail">85 dB(A) for 8 hours, 3 dB exchange</string>
+  <string name="session_dose_osha_detail">90 dB(A) for 8 hours, 5 dB exchange</string>
+  <string name="session_twa_title">8-hour TWA (NIOSH)</string>
+  <string name="session_twa_detail">Constant level that would produce the same dose</string>
+  <string name="session_projected_title">8-hour projection</string>
+  <string name="session_projected_detail">If the room stayed the same as during this measurement</string>
+  <string name="session_section_bands">Average spectrum</string>
+  <string name="session_section_bands_detail">1/3 octave, %1$s</string>
+  <string name="session_section_details">Details</string>
+  <string name="session_detail_start">Start</string>
+  <string name="session_detail_end">End</string>
+  <string name="session_detail_mic">Microphone</string>
+  <string name="session_detail_calibration">Calibration</string>
+  <string name="session_detail_calibration_subtitle">Offset from dBFS to dB SPL</string>
+  <string name="session_footnote">CSV contains one second per row: Leq A, C and Z, Fast min and max, and peak in calibrated dB SPL.</string>
+  <string name="session_rename_title">Rename</string>
+  <string name="session_rename_message">A name makes it easier to find later, e.g. “Bedroom, night” or “Office AC”.</string>
+
+  <!-- Settings screen -->
+  <string name="settings_title">Settings</string>
+  <string name="settings_subtitle">Calibration, measurement and appearance</string>
+  <string name="settings_section_calibration">Calibration</string>
+  <string name="settings_section_calibration_detail">trim over factory baseline</string>
+  <string name="settings_trim_zero">no trim</string>
+  <string name="settings_trim_higher">reads higher</string>
+  <string name="settings_trim_lower">reads lower</string>
+  <string name="settings_trim_slider_cd">Calibration trim</string>
+  <string name="settings_calibrate_ref_title">Calibrate with reference meter</string>
+  <string name="settings_calibrate_ref_measuring">Enter what the reference meter reads right now</string>
+  <string name="settings_calibrate_ref_idle">Start a measurement, then come back here</string>
+  <string name="settings_reset_trim_title">Reset trim</string>
+  <string name="settings_reset_trim_subtitle">Restore the Android compatibility baseline</string>
+  <string name="settings_mic_in_use_title">Active microphone</string>
+  <string name="settings_mic_in_use_idle">Detected on first measurement</string>
+  <string name="settings_calibration_footnote">Baseline calibration follows the Android Compatibility Definition: with unprocessed input 94 dB SPL maps to −36 dBFS (baseline %1$s dB); with voice recognition 90 dB SPL maps to −22.4 dBFS (baseline %2$s dB). Every phone varies by a few decibels — trim corrects it once and for all.</string>
+  <string name="settings_section_meter">Measurement</string>
+  <string name="settings_weighting_title">Frequency weighting</string>
+  <string name="settings_weighting_help">A matches human hearing (standards and dose), C preserves bass, Z is unweighted.</string>
+  <string name="settings_time_weighting_title">Time constant</string>
+  <string name="settings_time_weighting_help">Fast (125 ms) tracks voices and peaks; Slow (1 s) smooths fluctuating noise.</string>
+  <string name="settings_keep_screen_on_title">Keep screen on while measuring</string>
+  <string name="settings_keep_screen_on_subtitle">Measurement still continues with the screen off</string>
+  <string name="settings_section_about">About</string>
+  <string name="settings_about_package">Package</string>
+  <string name="settings_calibrate_dialog_title">Calibrate with reference meter</string>
+  <string name="settings_calibrate_dialog_message">Place the phone next to the reference meter with the same weighting (%1$s). The app currently reads %2$s %1$s.</string>
+  <string name="settings_calibrate_dialog_placeholder">Reference reading, e.g. 54.3</string>
+  <string name="settings_calibrate_dialog_confirm">Calibrate</string>
+  <string name="calibration_error_not_number">Enter a number, for example 54.3</string>
+  <string name="calibration_error_out_of_range">A sound level meter reads between 20 and 140 dB</string>
+  <string name="calibration_error_no_reading">The app has no reading yet: wait a second</string>
+
+  <!-- Capture sources -->
+  <string name="source_unprocessed">Unprocessed microphone</string>
+  <string name="source_voice_recognition">Voice recognition path</string>
+  <string name="source_mic">Standard microphone</string>
 </resources>

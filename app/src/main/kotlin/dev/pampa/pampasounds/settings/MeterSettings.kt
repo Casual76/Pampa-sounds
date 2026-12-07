@@ -31,6 +31,7 @@ data class MeterPreferences(
   val keepScreenOn: Boolean = true,
   val spectrumMode: SpectrumMode = SpectrumMode.Lines,
   val peakHold: Boolean = true,
+  val glassMotionLight: Boolean = false,
 )
 
 private val Context.meterDataStore: DataStore<Preferences> by preferencesDataStore(name = "meter")
@@ -44,6 +45,7 @@ class MeterSettings(private val context: Context) {
     val keepScreenOn = booleanPreferencesKey("keep_screen_on")
     val spectrumMode = stringPreferencesKey("spectrum_mode")
     val peakHold = booleanPreferencesKey("peak_hold")
+    val glassMotionLight = booleanPreferencesKey("glass_motion_light")
   }
 
   val preferences: Flow<MeterPreferences> = context.meterDataStore.data.map { p ->
@@ -55,6 +57,7 @@ class MeterSettings(private val context: Context) {
       keepScreenOn = p[Keys.keepScreenOn] ?: defaults.keepScreenOn,
       spectrumMode = enumOr(p[Keys.spectrumMode], defaults.spectrumMode),
       peakHold = p[Keys.peakHold] ?: defaults.peakHold,
+      glassMotionLight = p[Keys.glassMotionLight] ?: defaults.glassMotionLight,
     )
   }
 
@@ -67,6 +70,7 @@ class MeterSettings(private val context: Context) {
   suspend fun setKeepScreenOn(value: Boolean) = edit { it[Keys.keepScreenOn] = value }
   suspend fun setSpectrumMode(value: SpectrumMode) = edit { it[Keys.spectrumMode] = value.name }
   suspend fun setPeakHold(value: Boolean) = edit { it[Keys.peakHold] = value }
+  suspend fun setGlassMotionLight(value: Boolean) = edit { it[Keys.glassMotionLight] = value }
 
   private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
     context.meterDataStore.edit { block(it) }

@@ -2,27 +2,46 @@ package dev.pampa.pampasounds.ui.settings
 
 import dev.antigravity.fluidengine.ui.fluid.FluidPromptValidation
 
-/** Quello che un fonometro di riferimento legge: sotto i 20 dB e sopra i 140 non e' un confronto sensato. */
+/** Sensible reading range of a reference sound level meter (dB). */
 internal val ReferenceRangeDb = 20.0..140.0
 
-/** Il numero scritto nel campo, con la virgola o con il punto; null se non e' un numero. */
+/** Typed error for reference-meter calibration input, mapped to localized strings in the UI. */
+internal enum class CalibrationError {
+  NotANumber,
+  OutOfRange,
+  NoAppReading,
+}
+
+internal sealed interface CalibrationVerdict {
+  data object Incomplete : CalibrationVerdict
+  data object Valid : CalibrationVerdict
+  data class Invalid(val error: CalibrationError) : CalibrationVerdict
+}
+
+/** Parses a number typed with either comma or decimal point; null if invalid. */
 internal fun parseReference(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()
 
-/**
- * Cosa pensa l'avviso di taratura di quello che e' stato scritto, perche' il tasto «Calibra» si accenda
- * solo quando ha senso: il campo vuoto non ha sbagliato niente ([FluidPromptValidation.Incomplete]), un
- * valore che non e' un numero o e' fuori misura ha sbagliato e lo dice, e senza una lettura dell'app da
- * confrontare ([appReading] nullo o NaN) non si puo' calibrare niente.
- */
-internal fun calibrationValidation(text: String, appReading: Double?): FluidPromptValidation {
-  if (text.isBlank()) return FluidPromptValidation.Incomplete
+/** Pure validation of reference-meter input independent of Android string resources. */
+internal fun validateCalibrationInput(text: String, appReading: Double?): CalibrationVerdict {
+  if (text.isBlank()) return CalibrationVerdict.Incomplete
   val reference = parseReference(text)
-    ?: return FluidPromptValidation.Invalid("Scrivi un numero, per esempio 54,3")
+    ?: return CalibrationVerdict.Invalid(CalibrationError.NotANumber)
   if (reference !in ReferenceRangeDb) {
-    return FluidPromptValidation.Invalid("Un fonometro legge fra 20 e 140 dB")
+    return CalibrationVerdict.Invalid(CalibrationError.OutOfRange)
   }
   if (appReading == null || appReading.isNaN()) {
-    return FluidPromptValidation.Invalid("L'app non ha ancora una lettura: aspetta un secondo")
+    return CalibrationVerdict.Invalid(CalibrationError.NoAppReading)
   }
-  return FluidPromptValidation.Valid
+  return CalibrationVerdict.Valid
+}
+
+/** Adapts [validateCalibrationInput] to [FluidPromptValidation] with localized error messages. */
+internal fun calibrationValidation(
+  text: String,
+  appReading: Double?,
+  errorMessage: (CalibrationError) -> String,
+): FluidPromptValidation = when (val verdict = validateCalibrationInput(text, appReading)) {
+  CalibrationVerdict.Incomplete -> FluidPromptValidation.Incomplete
+  CalibrationVerdict.Valid -> FluidPromptValidation.Valid
+  is CalibrationVerdict.Invalid -> FluidPromptValidation.Invalid(errorMessage(verdict.error))
 }

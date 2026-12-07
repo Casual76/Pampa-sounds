@@ -1,108 +1,95 @@
 package dev.pampa.pampasounds.ui
 
-import android.Manifest
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
+import androidx.compose.ui.res.stringResource
+import dev.antigravity.fluidengine.foundation.FluidPermissionStatus
+import dev.antigravity.fluidengine.ui.fluid.FluidPermission
+import dev.antigravity.fluidengine.ui.fluid.FluidPermissionState
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidPermission
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.pampa.pampasounds.AppContainer
+import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.audio.MeterService
 
-/** Che cosa impedisce di misurare, quando qualcosa lo impedisce. */
+/** What prevents measuring when microphone permission is not granted. */
 enum class MicPermissionProblem {
-  /** Negato una volta: si puo' richiedere. */
+  /** Denied once: can be requested again. */
   Denied,
 
-  /** Negato per sempre: solo le impostazioni di sistema lo riaprono. */
+  /** Denied permanently: system settings must re-enable it. */
   Blocked,
 }
 
-/** Avvia e ferma la misura, chiedendo i permessi che servono al momento giusto. */
+/** Starts and stops measurement using Fluid Engine 4.0's F8.11 permission flow (`rememberFluidPermission`). */
 @Stable
 class MeterController internal constructor(
   val start: () -> Unit,
   val stop: () -> Unit,
-  problemState: () -> MicPermissionProblem?,
+  val micPermission: FluidPermissionState,
   val openAppSettings: () -> Unit,
 ) {
-  private val readProblem = problemState
-  val problem: MicPermissionProblem? get() = readProblem()
+  val problem: MicPermissionProblem?
+    get() = when (micPermission.status) {
+      FluidPermissionStatus.Denied -> MicPermissionProblem.Denied
+      FluidPermissionStatus.DeniedForever -> MicPermissionProblem.Blocked
+      FluidPermissionStatus.NeverAsked,
+      FluidPermissionStatus.Granted,
+      FluidPermissionStatus.Partial,
+      -> null
+    }
 }
 
 @Composable
 fun rememberMeterController(container: AppContainer): MeterController {
   val context = LocalContext.current
-  val activity = LocalActivity.current
   val haptics = rememberFluidHaptics()
-  var problem by remember { mutableStateOf<MicPermissionProblem?>(null) }
 
-  fun launchService() {
-    problem = null
+  val notificationsPermission = rememberFluidPermission(
+    permission = FluidPermission.Notifications,
+    reason = stringResource(R.string.permission_notifications_reason),
+    explain = false,
+  )
+
+  fun launchMeasurement() {
     haptics.play(FluidHapticEvent.ListenStart)
     MeterService.start(context)
-  }
-
-  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
-    if (context.has(Manifest.permission.RECORD_AUDIO)) {
-      launchService()
-    } else {
-      val canAskAgain = activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true
-      problem = if (canAskAgain) MicPermissionProblem.Denied else MicPermissionProblem.Blocked
-      haptics.play(FluidHapticEvent.Warning)
+    // Notifications are optional: ask once on Android 13+ (tracked persistently in EngineFirstUseStore),
+    // never blocking measurement or nagging after a decline.
+    if (
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      notificationsPermission.isLoaded &&
+      notificationsPermission.status == FluidPermissionStatus.NeverAsked
+    ) {
+      notificationsPermission.request()
     }
   }
 
-  return remember(container, launcher, haptics, context, activity) {
+  val micPermission = rememberFluidPermission(
+    permission = FluidPermission.Microphone,
+    reason = stringResource(R.string.permission_mic_reason),
+    onResult = { status ->
+      if (status == FluidPermissionStatus.Denied || status == FluidPermissionStatus.DeniedForever) {
+        haptics.play(FluidHapticEvent.Warning)
+      }
+    },
+    onGranted = ::launchMeasurement,
+  )
+
+  return remember(container, micPermission, haptics, context) {
     MeterController(
-      start = {
-        val missing = buildList {
-          if (!context.has(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
-          // Le notifiche non sono indispensabili (la misura gira lo stesso), ma senza la notifica
-          // non si vede che il microfono e' acceso: si chiedono insieme, una volta.
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !context.has(Manifest.permission.POST_NOTIFICATIONS)) {
-            add(Manifest.permission.POST_NOTIFICATIONS)
-          }
-        }
-        if (missing.isEmpty() || (context.has(Manifest.permission.RECORD_AUDIO) && problem == null && askedNotifications)) {
-          launchService()
-        } else {
-          askedNotifications = true
-          launcher.launch(missing.toTypedArray())
-        }
-      },
+      start = { micPermission.request() },
       stop = {
         haptics.play(FluidHapticEvent.Stop)
-        // Il servizio chiude la misura; se per qualche ragione non c'e', la chiude il motore.
+        // Stop via foreground service; fall back to direct engine stop if service isn't running.
         runCatching { MeterService.stop(context) }.onFailure { container.meterEngine.stop() }
       },
-      problemState = { problem },
-      openAppSettings = {
-        context.startActivity(
-          Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-      },
+      micPermission = micPermission,
+      openAppSettings = { micPermission.openSettings() },
     )
   }
 }
-
-/** Le notifiche si chiedono una volta per processo: un "no" non va richiesto a ogni avvio. */
-private var askedNotifications = false
-
-private fun Context.has(permission: String): Boolean =
-  ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED

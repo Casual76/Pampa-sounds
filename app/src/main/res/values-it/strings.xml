@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Pampa Sounds</string>
+
+  <!-- Schede di navigazione -->
+  <string name="tab_live">Misura</string>
+  <string name="tab_spectrum">Spettro</string>
+  <string name="tab_history">Storico</string>
+  <string name="tab_settings">Impostazioni</string>
+
+  <!-- Azioni ed etichette comuni -->
+  <string name="action_cancel">Annulla</string>
+  <string name="action_delete">Elimina</string>
+  <string name="action_rename">Rinomina</string>
+  <string name="action_export_csv">Esporta CSV</string>
+  <string name="action_more">Altro</string>
+  <string name="action_open_settings">Apri le impostazioni</string>
+  <string name="action_start_measuring">Avvia la misura</string>
+  <string name="action_new_measurement">Nuova misura</string>
+  <string name="action_stop_and_save">Ferma e salva</string>
+  <string name="label_now">adesso</string>
+  <string name="label_fast">Fast</string>
+  <string name="label_slow">Slow</string>
+  <string name="label_weighting_short">Pesatura %1$s</string>
+  <string name="date_today">oggi</string>
+  <string name="date_yesterday">ieri</string>
+  <string name="date_today_title">Oggi</string>
+  <string name="date_yesterday_title">Ieri</string>
+
+  <!-- Benvenuto e Novità -->
+  <string name="welcome_privacy_note">L\'audio viene analizzato solo sul dispositivo. Nessuna registrazione audio viene salvata o inviata.</string>
+  <string name="welcome_feature_meter_title">Fonometro in tempo reale</string>
+  <string name="welcome_feature_meter_text">Pesature IEC 61672 A, C e Z, costanti Fast e Slow, Leq, L10/L50/L90 e dose NIOSH/OSHA.</string>
+  <string name="welcome_feature_spectrum_title">Spettro e cascata dal vivo</string>
+  <string name="welcome_feature_spectrum_text">FFT da 8192 punti, bande a terzi d\'ottava IEC 61260, nota dominante e spettrogramma di 20 secondi.</string>
+  <string name="welcome_feature_history_title">Sessioni ed esportazione</string>
+  <string name="welcome_feature_history_text">Conserva ogni misura con grafico nel tempo, spettro medio e dati esportabili.</string>
+  <string name="welcome_feature_calibration_title">Calibrazione del microfono</string>
+  <string name="welcome_feature_calibration_text">Ritocco di precisione contro un fonometro di riferimento fino a ±30 dB.</string>
+  <string name="whats_new_glass_title">Liquid Glass 4.0</string>
+  <string name="whats_new_glass_text">Nuovo design system Fluid Engine 4.0 con trasparenza regolabile, rifrazione dal vivo e animazioni più fluide.</string>
+  <string name="whats_new_tabs_title">Schede sempre pronte e layout tablet</string>
+  <string name="whats_new_tabs_text">Le schede restano vive al cambio pagina, con barra laterale adattiva su tablet.</string>
+  <string name="whats_new_i18n_title">Italiano e inglese</string>
+  <string name="whats_new_i18n_text">Localizzazione completa per numeri, date, note musicali e ogni schermata.</string>
+  <string name="whats_new_appearance_title">Aspetto completo</string>
+  <string name="whats_new_appearance_text">Nero assoluto AMOLED, colori d\'accento, colori di sistema e cursore di chiarezza del vetro.</string>
+
+  <!-- Permessi -->
+  <string name="permission_mic_reason">Serve per misurare il livello sonoro dell\'ambiente e analizzare lo spettro dal vivo con il microfono.</string>
+  <string name="permission_notifications_reason">Mostra i decibel in tempo reale e il tasto Ferma mentre misuri in background.</string>
+
+  <!-- Servizio in primo piano -->
+  <string name="meter_channel_name">Misura in corso</string>
+  <string name="meter_channel_description">Il livello sonoro in tempo reale mentre l\'app misura in background.</string>
+  <string name="meter_notification_stop">Ferma</string>
+  <string name="meter_notification_starting_title">Misura in avvio…</string>
+  <string name="meter_notification_starting_text">Il microfono si sta aprendo</string>
+
+  <!-- Schermata Misura -->
+  <string name="live_title">Misura</string>
+  <string name="live_subtitle_measuring">In misura da %1$s</string>
+  <string name="live_subtitle_stopped">Misura ferma: i numeri sono quelli dell\'ultima sessione</string>
+  <string name="live_subtitle_failed">La misura si è interrotta</string>
+  <string name="live_subtitle_idle">Il livello sonoro della stanza, in decibel</string>
+  <string name="live_gauge_no_signal">Nessun segnale</string>
+  <string name="live_gauge_tap_start">Tocca Avvia per misurare</string>
+  <string name="live_control_caption_measuring">Continua anche a schermo spento. La sessione si salva nello Storico.</string>
+  <string name="live_control_caption_idle">La misura continua in background, con una notifica per fermarla.</string>
+  <string name="live_notice_mic_blocked_title">Microfono bloccato</string>
+  <string name="live_notice_mic_blocked_body">Il permesso del microfono è stato negato. Riattivalo dalle impostazioni di sistema dell\'app.</string>
+  <string name="live_notice_mic_denied_title">Serve il microfono</string>
+  <string name="live_notice_mic_denied_body">Senza il permesso del microfono l\'app non può misurare niente. Tocca di nuovo Avvia per concederlo.</string>
+  <string name="live_notice_mic_busy_title">Microfono occupato</string>
+  <string name="live_notice_mic_busy_body">Un\'altra app (una chiamata, un registratore) sta usando il microfono: per ora arriva solo silenzio.</string>
+  <string name="live_notice_digital_silence_title">Nessun segnale dal microfono</string>
+  <string name="live_notice_digital_silence_body">Arrivano solo zeri digitali: succede nell\'emulatore, o quando il sistema non concede davvero il microfono. Quello che si misura adesso non è la stanza.</string>
+  <string name="live_notice_failed_title">Misura interrotta</string>
+  <string name="live_notice_failed_permission">Manca il permesso del microfono.</string>
+  <string name="live_notice_failed_lost">Il microfono si è chiuso a metà misura. Quello che era stato misurato è salvato.</string>
+  <string name="live_notice_failed_generic">Non è stato possibile aprire il microfono. Riprova tra poco.</string>
+  <string name="live_section_stats">Statistiche</string>
+  <string name="live_section_stats_detail">Pesatura %1$s, %2$s</string>
+  <string name="live_stat_leq">Leq</string>
+  <string name="live_stat_leq_detail">media energetica</string>
+  <string name="live_stat_max">Massimo</string>
+  <string name="live_stat_min">Minimo</string>
+  <string name="live_stat_peak">Picco</string>
+  <string name="live_stat_peak_detail">non pesato</string>
+  <string name="live_section_recent">Ultimi 30 secondi</string>
+  <string name="live_recent_empty">Il grafico si riempie mentre misuri.</string>
+  <string name="live_recent_seconds_ago">−%1$d s</string>
+  <string name="live_section_exposure">Esposizione</string>
+  <string name="live_section_exposure_detail">su 8 ore, pesatura A</string>
+  <string name="live_dose_niosh">Dose NIOSH</string>
+  <string name="live_dose_niosh_detail">85 dB(A) per 8 ore, ogni 3 dB in più il tempo si dimezza</string>
+  <string name="live_dose_osha">Dose OSHA</string>
+  <string name="live_dose_osha_detail">90 dB(A) per 8 ore, scambio 5 dB: il limite di legge USA</string>
+  <string name="live_dose_projected">Se continui così per 8 ore</string>
+  <string name="live_dose_projected_short">Serve almeno un minuto di misura</string>
+  <string name="live_dose_projected_detail">Dose NIOSH proiettata</string>
+  <string name="live_dose_projected_detail_twa">Dose NIOSH proiettata, TWA %1$s dB(A)</string>
+  <string name="live_section_percentiles">Livelli statistici</string>
+  <string name="live_section_percentiles_detail">Fast, %1$s</string>
+  <string name="live_l10_detail">Superato il 10 % del tempo: i rumori ricorrenti</string>
+  <string name="live_l50_detail">La mediana: il livello tipico</string>
+  <string name="live_l90_detail">Superato il 90 % del tempo: il rumore di fondo</string>
+  <string name="live_section_reference">Livelli di riferimento</string>
+  <string name="live_section_reference_detail">dB(A), indicativi</string>
+  <string name="live_reference_db">%1$d dB</string>
+  <string name="live_footnote">Il microfono di un telefono non è un fonometro certificato: i valori sono stime, di solito entro qualche decibel. Per letture più fedeli taralo in Impostazioni contro un fonometro vero. L\'OMS consiglia meno di 30 dB(A) in camera da letto, di notte.</string>
+
+  <!-- Livelli di riferimento -->
+  <string name="ref_20_label">Quasi silenzio</string>
+  <string name="ref_20_example">fruscio di foglie, studio di registrazione</string>
+  <string name="ref_30_label">Molto tranquillo</string>
+  <string name="ref_30_example">sussurro, camera da letto di notte</string>
+  <string name="ref_40_label">Tranquillo</string>
+  <string name="ref_40_example">biblioteca, frigorifero</string>
+  <string name="ref_50_label">Moderato</string>
+  <string name="ref_50_example">ufficio silenzioso, pioggia leggera</string>
+  <string name="ref_60_label">Conversazione</string>
+  <string name="ref_60_example">voce normale a un metro, ristorante</string>
+  <string name="ref_70_label">Rumoroso</string>
+  <string name="ref_70_example">aspirapolvere, traffico cittadino</string>
+  <string name="ref_80_label">Molto rumoroso</string>
+  <string name="ref_80_example">traffico intenso, sveglia vicina</string>
+  <string name="ref_85_label">Rischio per l\'udito</string>
+  <string name="ref_85_example">dopo 8 ore: tagliaerba, metropolitana</string>
+  <string name="ref_100_label">Pericoloso</string>
+  <string name="ref_100_example">concerto, discoteca: danni in pochi minuti</string>
+  <string name="ref_120_label">Soglia del dolore</string>
+  <string name="ref_120_example">sirena da vicino, motore a reazione</string>
+
+  <!-- Schermata Spettro -->
+  <string name="spectrum_title">Spettro</string>
+  <string name="spectrum_subtitle_dominant">Domina %1$s</string>
+  <string name="spectrum_subtitle_idle">Di che frequenze è fatto il rumore</string>
+  <string name="spectrum_empty_measuring_title">Un attimo…</string>
+  <string name="spectrum_empty_measuring_detail">Il primo spettro arriva dopo un quinto di secondo.</string>
+  <string name="spectrum_empty_idle_title">Nessuno spettro</string>
+  <string name="spectrum_empty_idle_detail">Avvia una misura per vedere le frequenze della stanza in tempo reale.</string>
+  <string name="spectrum_mode_lines">Curva</string>
+  <string name="spectrum_mode_bands">Bande 1/3</string>
+  <string name="spectrum_caption_live">%1$s · dal vivo</string>
+  <string name="spectrum_caption_last">%1$s · ultimo spettro misurato</string>
+  <string name="spectrum_dominant_title">Frequenza dominante</string>
+  <string name="spectrum_dominant_subtitle">Il picco più alto dello spettro</string>
+  <string name="spectrum_note_title">Nota</string>
+  <string name="spectrum_note_subtitle">La nota temperata più vicina (La4 = 440 Hz)</string>
+  <string name="spectrum_peak_level_title">Livello del picco</string>
+  <string name="spectrum_peak_level_subtitle">Nel suo bin, %1$s</string>
+  <string name="spectrum_peak_hold_title">Trattieni i picchi</string>
+  <string name="spectrum_peak_hold_subtitle">Una linea sottile segna i massimi recenti</string>
+  <string name="spectrum_section_spectrogram">Spettrogramma</string>
+  <string name="spectrum_section_spectrogram_detail">gli ultimi 20 secondi</string>
+  <string name="spectrum_spectrogram_caption">Il tempo scorre verso sinistra, le frequenze salgono dal basso. Righe fisse sono ronzii, scale che si muovono sono voci e musica.</string>
+  <string name="spectrum_footnote">Bande a terzi d\'ottava secondo IEC 61260, FFT da %1$d punti a %2$s (risoluzione %3$s). Sotto gli 80 Hz il microfono di un telefono sente poco: i bassi profondi sono sottostimati.</string>
+
+  <!-- Schermata Storico -->
+  <string name="history_title">Storico</string>
+  <string name="history_subtitle_empty">Le misure salvate</string>
+  <plurals name="history_subtitle_count">
+    <item quantity="one">%1$d sessione salvata</item>
+    <item quantity="other">%1$d sessioni salvate</item>
+  </plurals>
+  <string name="history_trace_range_1m">1m</string>
+  <string name="history_trace_range_5m">5m</string>
+  <string name="history_trace_range_15m">15m</string>
+  <string name="history_trace_range_1h">1h</string>
+  <string name="history_trace_range_all">Tutto</string>
+  <string name="history_live_header_measuring">Misura in corso</string>
+  <string name="history_live_header_last">Ultima misura</string>
+  <string name="history_live_detail">Leq al secondo, %1$s</string>
+  <string name="history_live_caption">La linea è il Leq di ogni secondo, la fascia va dal minimo al massimo Fast. Tratteggi a 70 e 85 dB.</string>
+  <string name="history_empty_title">Nessuna sessione</string>
+  <string name="history_empty_detail">Ogni misura che fermi finisce qui, con il grafico, le statistiche e il CSV da esportare.</string>
+  <string name="history_row_subtitle">%1$s · Leq %2$s dB(A)</string>
+  <string name="history_row_meta">Massimo %1$s dB(A)</string>
+  <string name="history_row_meta_dose">Massimo %1$s dB(A) · dose %2$s</string>
+  <string name="delete_session_title">Eliminare la sessione?</string>
+  <string name="delete_session_message_named">%1$s: il grafico e i dati spariscono per sempre.</string>
+  <string name="delete_session_message_generic">Il grafico e i dati di questa misura spariscono per sempre.</string>
+
+  <!-- Dettaglio sessione -->
+  <string name="session_default_title">Sessione</string>
+  <string name="session_export_subject">Pampa Sounds — %1$s</string>
+  <string name="session_export_chooser">Esporta la sessione</string>
+  <string name="session_export_failed_title">Esportazione non riuscita</string>
+  <string name="session_export_failed_unknown">Errore sconosciuto</string>
+  <string name="session_section_levels">Livelli</string>
+  <string name="session_l10_detail">Superato il 10 % del tempo</string>
+  <string name="session_l50_detail">La mediana</string>
+  <string name="session_l90_detail">Il rumore di fondo</string>
+  <string name="session_max_slow">Massimo Slow</string>
+  <string name="session_min_slow">Minimo Slow</string>
+  <string name="session_slow_detail">Costante di 1 secondo</string>
+  <string name="session_section_exposure">Esposizione</string>
+  <string name="session_section_exposure_detail">pesatura A</string>
+  <string name="session_dose_niosh_detail">85 dB(A) per 8 ore, scambio 3 dB</string>
+  <string name="session_dose_osha_detail">90 dB(A) per 8 ore, scambio 5 dB</string>
+  <string name="session_twa_title">TWA su 8 ore (NIOSH)</string>
+  <string name="session_twa_detail">Il livello costante che darebbe la stessa dose</string>
+  <string name="session_projected_title">Proiezione su 8 ore</string>
+  <string name="session_projected_detail">Se l\'ambiente restasse com\'era durante la misura</string>
+  <string name="session_section_bands">Spettro medio</string>
+  <string name="session_section_bands_detail">terzi d\'ottava, %1$s</string>
+  <string name="session_section_details">Dettagli</string>
+  <string name="session_detail_start">Inizio</string>
+  <string name="session_detail_end">Fine</string>
+  <string name="session_detail_mic">Microfono</string>
+  <string name="session_detail_calibration">Calibrazione</string>
+  <string name="session_detail_calibration_subtitle">Somma tra dBFS e dB SPL</string>
+  <string name="session_footnote">Il CSV contiene un secondo per riga: Leq A, C e Z, massimo e minimo Fast, picco. Valori in dB SPL calibrati.</string>
+  <string name="session_rename_title">Rinomina</string>
+  <string name="session_rename_message">Un nome aiuta a ritrovarla: «Camera, notte», «Ufficio con il condizionatore».</string>
+
+  <!-- Impostazioni -->
+  <string name="settings_title">Impostazioni</string>
+  <string name="settings_subtitle">Calibrazione, misura e aspetto</string>
+  <string name="settings_section_calibration">Calibrazione</string>
+  <string name="settings_section_calibration_detail">ritocco sopra la taratura di fabbrica</string>
+  <string name="settings_trim_zero">nessun ritocco</string>
+  <string name="settings_trim_higher">l\'app legge più alto</string>
+  <string name="settings_trim_lower">l\'app legge più basso</string>
+  <string name="settings_trim_slider_cd">Ritocco di calibrazione</string>
+  <string name="settings_calibrate_ref_title">Calibra con un fonometro</string>
+  <string name="settings_calibrate_ref_measuring">Scrivi quello che legge il fonometro adesso</string>
+  <string name="settings_calibrate_ref_idle">Avvia una misura, poi torna qui</string>
+  <string name="settings_reset_trim_title">Azzera il ritocco</string>
+  <string name="settings_reset_trim_subtitle">Torna alla taratura prevista dalle specifiche Android</string>
+  <string name="settings_mic_in_use_title">Microfono in uso</string>
+  <string name="settings_mic_in_use_idle">Si vede alla prima misura</string>
+  <string name="settings_calibration_footnote">La taratura di base viene dalle specifiche di compatibilità Android: con il microfono senza elaborazioni 94 dB SPL leggono −36 dBFS (base %1$s dB), con il percorso vocale 90 dB SPL leggono −22,4 dBFS (base %2$s dB). Ogni telefono sbaglia di qualche decibel: il ritocco lo corregge una volta per tutte.</string>
+  <string name="settings_section_meter">Misura</string>
+  <string name="settings_weighting_title">Pesatura in frequenza</string>
+  <string name="settings_weighting_help">A come l\'orecchio (leggi e dose), C per i bassi, Z senza filtri.</string>
+  <string name="settings_time_weighting_title">Costante di tempo</string>
+  <string name="settings_time_weighting_help">Fast (125 ms) segue voci e colpi, Slow (1 s) legge un rumore che oscilla senza far ballare la cifra.</string>
+  <string name="settings_keep_screen_on_title">Schermo acceso durante la misura</string>
+  <string name="settings_keep_screen_on_subtitle">Con lo schermo spento la misura continua comunque</string>
+  <string name="settings_section_about">Informazioni</string>
+  <string name="settings_about_package">Pacchetto</string>
+  <string name="settings_calibrate_dialog_title">Calibra con un fonometro</string>
+  <string name="settings_calibrate_dialog_message">Metti il telefono accanto al fonometro, con la stessa pesatura (%1$s). L\'app legge adesso %2$s %1$s.</string>
+  <string name="settings_calibrate_dialog_placeholder">Valore del fonometro, es. 54,3</string>
+  <string name="settings_calibrate_dialog_confirm">Calibra</string>
+  <string name="calibration_error_not_number">Scrivi un numero, per esempio 54,3</string>
+  <string name="calibration_error_out_of_range">Un fonometro legge fra 20 e 140 dB</string>
+  <string name="calibration_error_no_reading">L\'app non ha ancora una lettura: aspetta un secondo</string>
+
+  <!-- Sorgenti audio -->
+  <string name="source_unprocessed">Microfono senza elaborazioni</string>
+  <string name="source_voice_recognition">Percorso riconoscimento vocale</string>
+  <string name="source_mic">Microfono standard</string>
+</resources>

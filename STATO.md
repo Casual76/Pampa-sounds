@@ -1,0 +1,27 @@
+# Stato Migrazione — Pampa Sounds → Fluid Engine 4.0 (R35)
+
+**Ultimo aggiornamento:** 2026-12-07  
+**Ramo:** `t3/fluid-engine-r35-migration`  
+**Submodule `engine/`:** `5616b73c29e1872aaee6a30436ce9ab4d1bf52db` (`4.0.0-dev`, R35)
+
+## Decisioni Confermate da Alessio (2026-12-07)
+- **D-01:** Opzione C — Fonometro puro e snello; **sì `engine-share-in`** (`F8.154`/`F8.156`) per analisi DSP file audio/CSV; no `engine-audio`/`playback`/`transcript`.
+- **D-02:** Escluso (`engine-health`).
+- **D-03:** Incluso (`engine-account`, `engine-account-ui`, `engine-sync`, `engine-revisions`, aspetto Store `F8.78`).
+- **D-04:** Escluso (`engine-ai-bridge` / `engine-ai-ui`).
+- **D-05:** Incluso (`engine-widget`, `engine-notify`, Quick Settings Tile, Live Updates Android 16, pillola `FluidActivityHost`).
+- **D-06:** Incluso (localizzazione IT/EN + Report PDF `FluidPdf` + Card Immagine `FluidShareImageRenderer` in `FluidShareSheet`).
+- **D-07:** Escluso (`engine-search`, `engine-feedback`; ricerca Storico via `FluidExpandableSearch` in-app).
+
+## Avanzamento Fasi
+
+| Fase | Titolo | Stato | Autore | Revisore indipendente | Note |
+|---|---|---|---|---|---|
+| **Audit** | Ispezione repo, checkout R35, lettura `SKILL.md`/`CHANGELOG.md`, redazione `PIANO.md` & `STATO.md` | ✅ Completata | Gemini 4 Neon | — | Ambito confermato da Alessio |
+| **Fase 0** | Fondamenta Engine 4.0 R35 & Igiene Build | ✅ Completata | Gemini 4 Neon | Codex GPT-6.2 Sol (`xhigh`) | Submodule `5616b73c`, `.gitattributes` LF, `engine.properties`, `MainActivity` 4.0, `FluidUpdateController` |
+| **Fase 1** | Architettura 4.0, `FluidIcons` 500, Aspetto, Permessi, Perf & IT/EN | ✅ Completata | Gemini 4 Neon | Codex GPT-6.2 Sol (`xhigh`) | `FluidAdaptiveNavigation` + `FluidTabPages`, `fluidAppearanceSection` (+ `LocalFluidGlassMotionLight`, `F8.78`), `FluidPermission`, `FluidWelcomeSheet`, `graphicsLayer` + semantica ≤1 Hz, IT/EN completo; tutti i 6 rilievi risolti e build verde |
+| **Fase 2** | Salto Estetico R35, Report PDF/Immagine & Layout Tablet | 🔄 In corso | Gemini 4 Neon | Pending (Claude Opus 5.5) | `FluidGauge`, `FluidGlassTabs`, `FluidRulerDial`, `FluidGlassButtonGroup`, `FluidExpandableSearch`, `FluidSelect`, `FluidDropletActionButton`, `FluidCheckbox`, `FluidSweep`, `FluidShareSheet` (CSV + PDF + Card PNG), `FluidListDetailScaffold`, `fluidColumns`, Room v1→v2 |
+| **Fase 3** | Widget Glance, Quick Tile, Live Updates & `engine-share-in` | ⏳ In attesa | — | — | `engine-widget`, `engine-notify`, `engine-share-in` (`F8.154`/`F8.156`) analisi DSP file audio/CSV |
+| **Fase 4** | Account Pampa, Aspetto Store & Sync Cifrata E2E | ⏳ In attesa | — | — | `engine-account`, `engine-account-ui`, `engine-sync`, `engine-revisions`, `F8.78` |
+| **Fase 5** | QA Globale, Suite Robolectric (200%/RTL/Chiaro-Scuro) & Review Finale | ⏳ In attesa | — | — | Copertura TDD + Robolectric + licenze + `SECRET_HITS=0` |
+| **Fase 6** | Collaudo Reale Tab S9 (`R52X50DKRBW`) & Video README | ⏳ In attesa | — | — | Prenotazione Tab S9 su `Fluid engine v4` + delega PC locale (`GPT-6.2 Sol xhigh`) |

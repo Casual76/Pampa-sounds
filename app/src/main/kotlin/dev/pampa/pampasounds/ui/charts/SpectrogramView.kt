@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -22,14 +23,11 @@ import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.ui.theme.LevelPalette
 import kotlin.math.roundToInt
 
+private val ReferenceFreqs = listOf(100.0 to "100", 1000.0 to "1k", 10_000.0 to "10k")
+
 /**
- * La cascata: il tempo scorre da destra a sinistra, la frequenza sale dal basso, il colore e' il
- * livello. E' il grafico che dice *da dove* viene un rumore: il ronzio di rete e' una riga fissa a
- * 50 Hz, una voce e' una scala di armoniche che si muove, il traffico e' una nuvola nei bassi.
- *
- * La bitmap si ricompone tutta a ogni fotogramma (512 × 160, pochi decimi di millisecondo), perche'
- * pesatura, calibrazione e colori sono di chi guarda e possono cambiare in qualsiasi momento.
- * [frameCount] e' letto nel disegno: cambia, e si ridisegna solo il Canvas.
+ * Rolling waterfall spectrogram (last ~20 s).
+ * Isolated via `Modifier.graphicsLayer()` with pre-allocated pixel/value buffers and pre-measured labels.
  */
 @Composable
 fun SpectrogramView(
@@ -54,9 +52,17 @@ fun SpectrogramView(
   }
   val measurer = rememberTextMeasurer()
   val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurface)
+  val labelLayouts = remember(measurer, labelStyle) {
+    ReferenceFreqs.map { (hz, label) -> hz to measurer.measure(label, labelStyle) }
+  }
 
-  Canvas(modifier.fillMaxWidth().height(height)) {
-    frameCount() // la dipendenza che fa ridisegnare
+  Canvas(
+    modifier
+      .fillMaxWidth()
+      .height(height)
+      .graphicsLayer(),
+  ) {
+    frameCount()
     history.copyChronological(values)
     val top = topDb()
     val floor = top - spanDb
@@ -82,12 +88,10 @@ fun SpectrogramView(
       dstSize = IntSize(size.width.toInt(), size.height.toInt()),
       filterQuality = FilterQuality.Low,
     )
-    // Tre frequenze di riferimento sul bordo sinistro.
-    for ((hz, label) in listOf(100.0 to "100", 1000.0 to "1k", 10_000.0 to "10k")) {
+    for ((hz, text) in labelLayouts) {
       if (hz > history.maxHz) continue
       val fraction = fractionAt(hz, history.maxHz)
       val y = size.height * (1f - fraction)
-      val text = measurer.measure(label, labelStyle)
       drawText(text, topLeft = Offset(4.dp.toPx(), (y - text.size.height / 2f).coerceIn(0f, size.height - text.size.height)))
     }
   }

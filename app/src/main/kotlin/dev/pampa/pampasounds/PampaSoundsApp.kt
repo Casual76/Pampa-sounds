@@ -3,13 +3,14 @@ package dev.pampa.pampasounds
 import android.app.Application
 import android.content.Context
 import dev.antigravity.fluidengine.foundation.AppUpdater
+import dev.antigravity.fluidengine.storage.EngineFirstUseStore
 import dev.antigravity.fluidengine.storage.EngineSettingsStore
+import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
 import dev.pampa.pampasounds.audio.MeterEngine
 import dev.pampa.pampasounds.data.CsvExporter
 import dev.pampa.pampasounds.data.SessionRepository
 import dev.pampa.pampasounds.data.SoundsDatabase
 import dev.pampa.pampasounds.settings.MeterSettings
-import dev.pampa.pampasounds.update.UpdateController
 import dev.pampa.pampasounds.update.soundsUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ class AppContainer(context: Context) {
   val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   val engineSettings by lazy { EngineSettingsStore(app) }
+  val firstUseStore by lazy { EngineFirstUseStore(app) }
   val meterSettings by lazy { MeterSettings(app) }
   private val database by lazy { SoundsDatabase.create(app) }
   val sessions by lazy { SessionRepository(database.sessions()) }
@@ -39,10 +41,10 @@ class AppContainer(context: Context) {
   val meterEngine by lazy { MeterEngine(app, sessions, meterSettings, appScope) }
   val updater: AppUpdater by lazy { soundsUpdater(app) }
 
-  /** L'aggiornamento in-app, con il suo stato: sopravvive al cambio di scheda, e un download non si ferma. */
-  val updateController by lazy {
+  /** L'aggiornamento in-app dell'engine, con il suo stato: sopravvive al cambio di scheda, e un download non si ferma. */
+  val updateController: FluidUpdateController by lazy {
     // Il manifest conosce solo la release: la build di debug si confronta con la versione senza suffisso.
-    UpdateController(updater, appScope, currentVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug"))
+    FluidUpdateController(updater, appScope, currentVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug"))
   }
 }
 

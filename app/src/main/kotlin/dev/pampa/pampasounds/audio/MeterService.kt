@@ -15,6 +15,8 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.FluidLaunchOrigin
 import dev.pampa.pampasounds.MainActivity
 import dev.pampa.pampasounds.PampaSoundsApp
 import dev.pampa.pampasounds.R
@@ -130,7 +132,9 @@ class MeterService : Service() {
     val open = PendingIntent.getActivity(
       this,
       0,
-      Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+      Intent(this, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(FluidLaunchOrigin.ExtraFromNotification, true),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val stop = PendingIntent.getService(
@@ -143,16 +147,18 @@ class MeterService : Service() {
     val title: String
     val text: String
     if (state?.tick == null) {
-      title = "Misura in avvio…"
-      text = "Il microfono si sta aprendo"
+      title = getString(R.string.meter_notification_starting_title)
+      text = getString(R.string.meter_notification_starting_text)
     } else {
+      val systemLocale = resources.configuration.locales.let { if (it.isEmpty) null else it[0] }
+      val locale = FluidLanguage.of(this).formatLocale(systemLocale)
       val tick = state.tick
       val now = dbfsToSpl(if (timeWeighting == TimeWeighting.Fast) tick.fastDb[w] else tick.slowDb[w], state.offsetDb)
       val leq = state.summary?.leqDb?.get(w)?.let { dbfsToSpl(it, state.offsetDb) }
-      title = "${formatDb(now)} ${weighting.unitLabel()}"
+      title = "${formatDb(now, locale = locale)} ${weighting.unitLabel()}"
       text = buildString {
-        if (leq != null && !leq.isNaN()) append("Leq ${formatDb(leq)} · ")
-        append(formatDuration(state.traceSeconds.toLong()))
+        if (leq != null && !leq.isNaN()) append("Leq ${formatDb(leq, locale = locale)} · ")
+        append(formatDuration(state.traceSeconds.toLong(), locale = locale))
       }
     }
     return NotificationCompat.Builder(this, CHANNEL_ID)
