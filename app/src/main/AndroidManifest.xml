@@ -39,6 +39,69 @@
         android:name=".audio.MeterService"
         android:exported="false"
         android:foregroundServiceType="microphone" />
+
+    <!-- Quick Settings Tile: active tile so requestListeningState updates immediately when measuring starts/stops. -->
+    <service
+        android:name=".tile.MeterTileService"
+        android:exported="true"
+        android:icon="@drawable/ic_stat_meter"
+        android:label="@string/tile_meter_label"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <meta-data
+          android:name="android.service.quicksettings.ACTIVE_TILE"
+          android:value="true" />
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+    </service>
+
+    <!-- Glance Home-screen widget showing live or latest calibrated sound level. -->
+    <receiver
+        android:name=".widget.SoundsWidgetReceiver"
+        android:exported="true"
+        android:label="@string/widget_sounds_title">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/appwidget_sounds" />
+    </receiver>
+
+    <!-- Fluid Share-In (F8.154/F8.156): receive external audio or exported CSV files for DSP acoustic analysis. -->
+    <activity
+        android:name=".ShareInActivity"
+        android:excludeFromRecents="true"
+        android:exported="true"
+        android:label="@string/share_in_title"
+        android:taskAffinity=""
+        android:theme="@style/Theme.FluidShareIn">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="text/csv" />
+        <data android:mimeType="text/comma-separated-values" />
+        <data android:mimeType="application/csv" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.SEND_MULTIPLE" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="text/csv" />
+        <data android:mimeType="text/comma-separated-values" />
+        <data android:mimeType="application/csv" />
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:scheme="content" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="text/csv" />
+        <data android:mimeType="text/comma-separated-values" />
+        <data android:mimeType="application/csv" />
+      </intent-filter>
+    </activity>
   </application>
 
 </manifest>

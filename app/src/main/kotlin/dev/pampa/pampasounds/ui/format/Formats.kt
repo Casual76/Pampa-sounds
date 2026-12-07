@@ -23,7 +23,8 @@ fun formatDb(value: Double?, decimals: Int = 1, locale: Locale = Locale.getDefau
   return String.format(locale, "%.${decimals}f", value)
 }
 
-fun FrequencyWeighting.unitLabel(): String = "dB(${name})"
+fun FrequencyWeighting.unitLabel(rawDbfs: Boolean = false): String =
+  if (rawDbfs) "dBFS(${name})" else "dB(${name})"
 
 fun FrequencyWeighting.shortLabel(): String = name
 
@@ -187,6 +188,20 @@ fun CaptureSource.labelRes(): Int = when (this) {
   CaptureSource.Unprocessed -> R.string.source_unprocessed
   CaptureSource.VoiceRecognition -> R.string.source_voice_recognition
   CaptureSource.Mic -> R.string.source_mic
+}
+
+const val SOURCE_IMPORTED_AUDIO = "ImportedAudio"
+const val SOURCE_IMPORTED_CSV = "ImportedCsv"
+
+/** True when [source] is an imported audio file analyzed in raw digital full-scale (0 dB offset). */
+fun isRawDbfsSession(source: String, offsetDb: Double): Boolean =
+  source == SOURCE_IMPORTED_AUDIO && offsetDb == 0.0
+
+@StringRes
+fun sourceLabelRes(source: String): Int? = when (source) {
+  SOURCE_IMPORTED_AUDIO -> R.string.source_imported_audio
+  SOURCE_IMPORTED_CSV -> R.string.source_imported_csv
+  else -> runCatching { CaptureSource.valueOf(source).labelRes() }.getOrNull()
 }
 
 /** A typical ambient reference level in dB(A). */

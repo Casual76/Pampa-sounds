@@ -1,6 +1,7 @@
 package dev.pampa.pampasounds.audio
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import dev.pampa.pampasounds.data.SessionEntity
 import dev.pampa.pampasounds.data.SessionRepository
@@ -50,6 +51,8 @@ data class MeterState(
   val failure: CaptureFailure? = null,
   val sessionId: Long? = null,
   val startedAt: Long = 0L,
+  /** Monotonic `SystemClock.elapsedRealtime()` timestamp when the measurement started (for Live Updates & activity pill). */
+  val startedAtElapsedMillis: Long = 0L,
   val source: CaptureSource? = null,
   val sampleRate: Int = 0,
   val offsetDb: Double = 0.0,
@@ -143,6 +146,8 @@ class MeterEngine(
       return Result.failure(error)
     }
     val startedAt = System.currentTimeMillis()
+    val startedAtElapsed = SystemClock.elapsedRealtime()
+    val sessionId = repository.allocateSessionId(startedAt)
     val offset = Calibration.offsetDb(opened.source, trimDb)
     processor = LevelProcessor(opened.sampleRate)
     analyzer = SpectrumAnalyzer(opened.sampleRate)
@@ -155,7 +160,7 @@ class MeterEngine(
     trace.clear()
     _spectrum.value = null
     val entity = SessionEntity(
-      id = startedAt,
+      id = sessionId,
       startedAt = startedAt,
       endedAt = null,
       name = null,
@@ -176,12 +181,20 @@ class MeterEngine(
       status = MeterStatus.Measuring,
       sessionId = entity.id,
       startedAt = startedAt,
+      startedAtElapsedMillis = startedAtElapsed,
       source = opened.source,
       sampleRate = opened.sampleRate,
       offsetDb = offset,
     )
     capture.start(opened, captureCallback)
     return Result.success(Unit)
+  }
+
+  /** Reports a foreground-service startup denial so the UI surfaces the failure instead of hanging. */
+  fun reportStartFailure(failure: CaptureFailure = CaptureFailure.Unavailable) {
+    if (!_state.value.isMeasuring) {
+      _state.update { it.copy(status = MeterStatus.Failed, failure = failure) }
+    }
   }
 
   /** Ferma il microfono e chiude la sessione. Idempotente. */

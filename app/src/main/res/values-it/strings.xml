@@ -178,6 +178,9 @@
   <string name="history_row_subtitle">%1$s · Leq %2$s dB(A)</string>
   <string name="history_row_meta">Massimo %1$s dB(A)</string>
   <string name="history_row_meta_dose">Massimo %1$s dB(A) · dose %2$s</string>
+  <string name="history_row_subtitle_unit">%1$s · Leq %2$s %3$s</string>
+  <string name="history_row_meta_unit">Massimo %1$s %2$s</string>
+  <string name="history_row_meta_dose_unit">Massimo %1$s %2$s · dose %3$s</string>
   <string name="delete_session_title">Eliminare la sessione?</string>
   <string name="delete_session_message_named">%1$s: il grafico e i dati spariscono per sempre.</string>
   <string name="delete_session_message_generic">Il grafico e i dati di questa misura spariscono per sempre.</string>
@@ -325,6 +328,10 @@
   <string name="session_export_failed_memory">Memoria insufficiente per generare la card immagine.</string>
   <string name="session_export_failed_io">Impossibile salvare il file esportato sul dispositivo.</string>
   <string name="session_export_csv_summary">Valori al secondo di Leq A/C/Z, minimo/massimo Fast e picco in dB SPL calibrati.</string>
+  <string name="session_export_csv_summary_raw">Valori al secondo di Leq A/C/Z, minimo/massimo Fast e picco in scala digitale (dBFS).</string>
+  <string name="session_chart_too_short">Clip più breve di 2 secondi: i livelli riepilogativi sono mostrati qui sotto.</string>
+  <string name="session_exposure_uncalibrated_detail">Non calcolata per dBFS grezzi</string>
+  <string name="session_detail_calibration_raw_subtitle">Scala digitale dBFS — tocca per applicare un offset SPL</string>
   <string name="pdf_summary_title">Report acustico</string>
   <string name="pdf_twa_detail_criterion">Equivalente su 8 ore (%1$s)</string>
   <string name="pdf_projected_detail_criterion">Se questo rumore continuasse per 8 ore (%1$s)</string>
@@ -335,4 +342,35 @@
   <string name="settings_dose_niosh_option">NIOSH (85 dB, scambio 3 dB)</string>
   <string name="settings_dose_osha_option">OSHA (90 dB, scambio 5 dB)</string>
   <string name="settings_dose_help">Evidenzia il tuo standard di riferimento per la dose nelle schermate live e nello storico.</string>
+
+  <!-- Fase 3: Widget Glance, Quick Tile, Live Updates e Share-In Analisi DSP -->
+  <string name="widget_sounds_title">Fonometro</string>
+  <string name="widget_sounds_description">Decibel in diretta o ultima sessione acustica salvata a colpo d\'occhio.</string>
+  <string name="widget_preview_sample_db">54,2 dB(A)</string>
+  <string name="widget_preview_sample_detail">Leq · Stanza silenziosa</string>
+  <string name="widget_initial_placeholder">— dB(A)</string>
+  <string name="widget_status_live">Misura in corso</string>
+  <string name="widget_status_last">Ultima sessione</string>
+  <string name="widget_empty_title">Nessuna sessione</string>
+  <string name="widget_empty_detail">Tocca per avviare una misura</string>
+  <string name="widget_open_cd">Apri Pampa Sounds</string>
+  <string name="widget_row_max">Massimo Fast</string>
+  <string name="widget_row_max_slow">Massimo Slow</string>
+  <string name="widget_row_dose">Dose esposizione</string>
+  <string name="settings_section_widget">Widget sulla Home</string>
+  <string name="settings_section_quick_tile">Impostazioni rapide</string>
+  <string name="tile_meter_label">Fonometro</string>
+  <string name="tile_meter_description">Apri Pampa Sounds per avviare una misura o fermane una attiva dalle Impostazioni rapide.</string>
+  <string name="tile_meter_idle_subtitle">Tocca per misurare</string>
+  <string name="tile_meter_live_subtitle">In misura</string>
+  <string name="live_pill_title">In misura · %1$s</string>
+  <string name="live_pill_title_idle">In misura</string>
+  <string name="share_in_title">Analizza in Pampa Sounds</string>
+  <string name="share_in_dest_calibrated_title">Applica offset microfono (dB SPL)</string>
+  <string name="share_in_dest_calibrated_subtitle">Applica l\'offset attuale (%1$s dB) come stima SPL non verificata; i CSV mantengono i propri valori</string>
+  <string name="share_in_dest_raw_title">dBFS grezzi (offset 0 dB)</string>
+  <string name="share_in_dest_raw_subtitle">Mantiene i livelli digitali dBFS senza dose di esposizione; i CSV mantengono i propri valori SPL</string>
+  <string name="share_in_error_unsupported">File audio o CSV non supportato o vuoto.</string>
+  <string name="source_imported_audio">File audio importato</string>
+  <string name="source_imported_csv">Sessione CSV importata</string>
 </resources>

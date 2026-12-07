@@ -73,7 +73,6 @@ import dev.pampa.pampasounds.data.SessionRepository
 import dev.pampa.pampasounds.data.bands
 import dev.pampa.pampasounds.data.levels
 import dev.pampa.pampasounds.dsp.Calibration
-import dev.pampa.pampasounds.dsp.CaptureSource
 import dev.pampa.pampasounds.dsp.DoseCriterion
 import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.NoiseDose
@@ -93,7 +92,8 @@ import dev.pampa.pampasounds.ui.format.formatHourMinute
 import dev.pampa.pampasounds.ui.format.formatPercent
 import dev.pampa.pampasounds.ui.format.formatSampleRateKhz
 import dev.pampa.pampasounds.ui.format.formatSessionStart
-import dev.pampa.pampasounds.ui.format.labelRes
+import dev.pampa.pampasounds.ui.format.isRawDbfsSession
+import dev.pampa.pampasounds.ui.format.sourceLabelRes
 import dev.pampa.pampasounds.ui.format.unitLabel
 import dev.pampa.pampasounds.ui.theme.LevelPalette
 import dev.pampa.pampasounds.ui.theme.rememberLevelPalette
@@ -189,6 +189,8 @@ fun SessionScreen(
       return@FluidScreen
     }
     val offset = current.session.offsetDb
+    val isRawDbfs = isRawDbfsSession(current.session.source, offset)
+    val unit = weighting.unitLabel(rawDbfs = isRawDbfs)
 
     item(key = "weighting") {
       FluidGlassTabs(
@@ -196,25 +198,29 @@ fun SessionScreen(
         selected = weighting,
         onSelect = { weighting = it },
         size = FluidGlassTabsSize.Regular,
-        label = { it.unitLabel() },
+        label = { it.unitLabel(rawDbfs = isRawDbfs) },
       )
     }
 
     item(key = "chart") {
       FluidCard(glass = true) {
         val rows = samples
-        if (rows == null || rows.size < 2) {
-          FluidLoadingBlock(minHeight = 180.dp)
-        } else {
-          SessionChart(rows, weighting, offset, current.session.startedAt, palette)
+        when {
+          rows == null -> FluidLoadingBlock(minHeight = 180.dp)
+          rows.size < 2 -> Text(
+            text = stringResource(R.string.session_chart_too_short),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          else -> SessionChart(rows, weighting, offset, current.session.startedAt, palette, isRawDbfs)
         }
       }
     }
 
-    item(key = "tiles") { StatTiles(current, weighting, offset, palette) }
+    item(key = "tiles") { StatTiles(current, weighting, offset, palette, isRawDbfs) }
 
     item(key = "stats-header") {
-      FluidSectionHeader(title = stringResource(R.string.session_section_levels), detail = weighting.unitLabel())
+      FluidSectionHeader(title = stringResource(R.string.session_section_levels), detail = unit)
     }
     item(key = "stats") {
       val stats = current.stats[weighting]
@@ -235,7 +241,9 @@ fun SessionScreen(
     item(key = "dose-header") {
       FluidSectionHeader(
         title = stringResource(R.string.session_section_exposure),
-        detail = stringResource(R.string.session_section_exposure_detail),
+        detail = stringResource(
+          if (isRawDbfs) R.string.session_exposure_uncalibrated_detail else R.string.session_section_exposure_detail,
+        ),
       )
     }
     item(key = "dose") { DoseGroup(current, preferred = prefs.doseCriterion) }
@@ -244,7 +252,7 @@ fun SessionScreen(
       item(key = "bands-header") {
         FluidSectionHeader(
           title = stringResource(R.string.session_section_bands),
-          detail = stringResource(R.string.session_section_bands_detail, weighting.unitLabel()),
+          detail = stringResource(R.string.session_section_bands_detail, unit),
         )
       }
       item(key = "bands") {
@@ -272,8 +280,7 @@ fun SessionScreen(
     item(key = "info-header") { FluidSectionHeader(title = stringResource(R.string.session_section_details)) }
     item(key = "info") {
       val session = current.session
-      val micLabel = runCatching { stringResource(CaptureSource.valueOf(session.source).labelRes()) }
-        .getOrDefault(session.source)
+      val micLabel = sourceLabelRes(session.source)?.let { stringResource(it) } ?: session.source
       FluidListGroup(glass = true) {
         ValueRow(
           stringResource(R.string.session_detail_start),
@@ -298,7 +305,9 @@ fun SessionScreen(
         FluidListDivider()
         FluidListRow(
           title = stringResource(R.string.session_detail_calibration),
-          subtitle = stringResource(R.string.session_detail_calibration_subtitle),
+          subtitle = stringResource(
+            if (isRawDbfs) R.string.session_detail_calibration_raw_subtitle else R.string.session_detail_calibration_subtitle,
+          ),
           badge = { FluidRowValue("${formatDb(session.offsetDb, locale = locale)} dB") },
           onClick = { recalibrating = true },
         )
@@ -338,9 +347,10 @@ fun SessionScreen(
   if (recalibrating && current != null) {
     val currentLeqDbfs = current.stats[weighting]?.leq
     RecalibrateDialog(
+      source = current.session.source,
       currentOffsetDb = current.session.offsetDb,
       currentLeqDbfs = currentLeqDbfs,
-      unit = weighting.unitLabel(),
+      weighting = weighting,
       onDismiss = { recalibrating = false },
       onConfirm = { newOffset ->
         recalibrating = false
@@ -436,9 +446,10 @@ private fun NotesDialog(
 
 @Composable
 private fun RecalibrateDialog(
+  source: String,
   currentOffsetDb: Double,
   currentLeqDbfs: Double?,
-  unit: String,
+  weighting: FrequencyWeighting,
   onDismiss: () -> Unit,
   onConfirm: (Double) -> Unit,
 ) {
@@ -450,6 +461,7 @@ private fun RecalibrateDialog(
     SessionRepository.MAX_OFFSET_DB,
   )) * 10.0).roundToInt() / 10.0
   val previewLeq = currentLeqDbfs?.let { dbfsToSpl(it, candidateOffset) }
+  val unit = weighting.unitLabel(rawDbfs = isRawDbfsSession(source, candidateOffset))
 
   FluidAlert(
     onDismissRequest = onDismiss,
@@ -505,8 +517,10 @@ private fun SessionChart(
   offset: Double,
   startedAt: Long,
   palette: LevelPalette,
+  isRawDbfs: Boolean,
 ) {
   val locale = fluidFormatLocale()
+  val unit = weighting.unitLabel(rawDbfs = isRawDbfs)
   val series = remember(rows, weighting, offset) {
     val eq = FloatArray(rows.size)
     val max = FloatArray(rows.size)
@@ -528,7 +542,7 @@ private fun SessionChart(
       val sample = rows[idx]
       val sampleTime = formatClock(startedAt + sample.second * 1000L, locale)
       val eqVal = series.first[idx].toDouble()
-      stringResource(R.string.session_chart_scrub_cd, sampleTime, formatDb(eqVal, locale = locale), weighting.unitLabel())
+      stringResource(R.string.session_chart_scrub_cd, sampleTime, formatDb(eqVal, locale = locale), unit)
     } else {
       stringResource(R.string.session_chart_cd)
     }
@@ -550,8 +564,8 @@ private fun SessionChart(
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           FluidGlassBadge(
-            text = stringResource(R.string.session_scrub_readout, sampleTime, formatDb(eqVal, locale = locale), weighting.unitLabel()),
-            color = palette.colorFor(eqVal),
+            text = stringResource(R.string.session_scrub_readout, sampleTime, formatDb(eqVal, locale = locale), unit),
+            color = if (isRawDbfs) MaterialTheme.colorScheme.primary else palette.colorFor(eqVal),
           )
           if (!minVal.isNaN() && !maxVal.isNaN()) {
             Text(
@@ -599,7 +613,13 @@ private fun SessionChart(
 }
 
 @Composable
-private fun StatTiles(detail: SessionDetail, weighting: FrequencyWeighting, offset: Double, palette: LevelPalette) {
+private fun StatTiles(
+  detail: SessionDetail,
+  weighting: FrequencyWeighting,
+  offset: Double,
+  palette: LevelPalette,
+  isRawDbfs: Boolean,
+) {
   val locale = fluidFormatLocale()
   val stats = detail.stats[weighting]
   val leq = stats?.leq?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
@@ -612,9 +632,9 @@ private fun StatTiles(detail: SessionDetail, weighting: FrequencyWeighting, offs
       FluidMetricTile(
         label = stringResource(R.string.live_stat_leq),
         value = formatDb(leq, locale = locale),
-        detail = weighting.unitLabel(),
+        detail = weighting.unitLabel(rawDbfs = isRawDbfs),
         modifier = Modifier.weight(1f),
-        tone = leq?.let { palette.toneFor(it) } ?: FluidTone.Neutral,
+        tone = if (isRawDbfs) FluidTone.Neutral else (leq?.let { palette.toneFor(it) } ?: FluidTone.Neutral),
         glass = true,
       )
       FluidMetricTile(
@@ -622,7 +642,7 @@ private fun StatTiles(detail: SessionDetail, weighting: FrequencyWeighting, offs
         value = formatDb(max, locale = locale),
         detail = fastLabel,
         modifier = Modifier.weight(1f),
-        tone = max?.let { palette.toneFor(it) } ?: FluidTone.Neutral,
+        tone = if (isRawDbfs) FluidTone.Neutral else (max?.let { palette.toneFor(it) } ?: FluidTone.Neutral),
         glass = true,
       )
     }
@@ -648,8 +668,8 @@ private fun StatTiles(detail: SessionDetail, weighting: FrequencyWeighting, offs
 @Composable
 private fun DoseGroup(detail: SessionDetail, preferred: DoseCriterion) {
   val locale = fluidFormatLocale()
-  val niosh = detail.session.doseNiosh ?: 0.0
-  val osha = detail.session.doseOsha ?: 0.0
+  val niosh = detail.session.doseNiosh
+  val osha = detail.session.doseOsha
   val duration = detail.session.durationSeconds
   val primaryDose = if (preferred == DoseCriterion.Niosh) niosh else osha
   FluidListGroup(glass = true) {
@@ -657,14 +677,26 @@ private fun DoseGroup(detail: SessionDetail, preferred: DoseCriterion) {
       title = stringResource(R.string.live_dose_niosh),
       subtitle = stringResource(R.string.session_dose_niosh_detail),
       selected = preferred == DoseCriterion.Niosh,
-      badge = { FluidStatusBadge(label = formatPercent(niosh, locale), tone = doseTone(niosh)) },
+      badge = {
+        if (niosh != null) {
+          FluidStatusBadge(label = formatPercent(niosh, locale), tone = doseTone(niosh))
+        } else {
+          FluidRowValue("—")
+        }
+      },
     )
     FluidListDivider()
     FluidListRow(
       title = stringResource(R.string.live_dose_osha),
       subtitle = stringResource(R.string.session_dose_osha_detail),
       selected = preferred == DoseCriterion.Osha,
-      badge = { FluidStatusBadge(label = formatPercent(osha, locale), tone = doseTone(osha)) },
+      badge = {
+        if (osha != null) {
+          FluidStatusBadge(label = formatPercent(osha, locale), tone = doseTone(osha))
+        } else {
+          FluidRowValue("—")
+        }
+      },
     )
     FluidListDivider()
     FluidListRow(
@@ -672,7 +704,8 @@ private fun DoseGroup(detail: SessionDetail, preferred: DoseCriterion) {
       subtitle = stringResource(R.string.session_twa_detail),
       badge = {
         FluidRowValue(
-          NoiseDose.timeWeightedAverage(primaryDose, preferred)?.let { "${formatDb(it, locale = locale)} dB(A)" } ?: "—",
+          primaryDose?.let { NoiseDose.timeWeightedAverage(it, preferred) }
+            ?.let { "${formatDb(it, locale = locale)} dB(A)" } ?: "—",
         )
       },
     )
@@ -680,7 +713,11 @@ private fun DoseGroup(detail: SessionDetail, preferred: DoseCriterion) {
     FluidListRow(
       title = stringResource(R.string.session_projected_title),
       subtitle = stringResource(R.string.session_projected_detail),
-      badge = { FluidRowValue(if (duration < 60) "—" else formatPercent(NoiseDose.projected(primaryDose, duration), locale)) },
+      badge = {
+        FluidRowValue(
+          if (primaryDose == null || duration < 60) "—" else formatPercent(NoiseDose.projected(primaryDose, duration), locale),
+        )
+      },
     )
   }
 }

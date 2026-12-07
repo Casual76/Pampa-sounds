@@ -64,6 +64,7 @@ import dev.pampa.pampasounds.AppContainer
 import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.data.SessionListItem
 import dev.pampa.pampasounds.dsp.DoseCriterion
+import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.dbfsToSpl
 import dev.pampa.pampasounds.settings.MeterPreferences
 import dev.pampa.pampasounds.ui.MeterController
@@ -76,6 +77,7 @@ import dev.pampa.pampasounds.ui.format.formatDurationWords
 import dev.pampa.pampasounds.ui.format.formatHourMinute
 import dev.pampa.pampasounds.ui.format.formatPercent
 import dev.pampa.pampasounds.ui.format.formatSessionStart
+import dev.pampa.pampasounds.ui.format.isRawDbfsSession
 import dev.pampa.pampasounds.ui.format.unitLabel
 import dev.pampa.pampasounds.ui.session.SessionScreen
 import dev.pampa.pampasounds.ui.theme.rememberLevelPalette
@@ -395,14 +397,16 @@ private fun HistoryListPane(
           val quickResults = remember(shownSessions, query, selectedFilter, locale, todayShort, yesterdayShort) {
             shownSessions.take(6).map { entry ->
               val offset = entry.session.offsetDb
+              val isRawDbfs = isRawDbfsSession(entry.session.source, offset)
               val leq = entry.leqA?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
               val name = entry.session.name ?: formatSessionStart(
                 entry.session.startedAt, todayShort, yesterdayShort, locale = locale,
               )
+              val unit = FrequencyWeighting.A.unitLabel(rawDbfs = isRawDbfs)
               FluidSearchResultItem(
                 id = entry.session.id.toString(),
                 title = name,
-                subtitle = "${formatDurationWords(entry.session.durationSeconds)} · Leq ${formatDb(leq, locale = locale)} dB(A)",
+                subtitle = "${formatDurationWords(entry.session.durationSeconds)} · Leq ${formatDb(leq, locale = locale)} $unit",
                 categoryId = selectedFilter,
                 icon = FluidIcons.GraphicEq,
               )
@@ -544,6 +548,8 @@ private fun SessionHistoryRow(
   onRequestDelete: () -> Unit,
 ) {
   val offset = entry.session.offsetDb
+  val isRawDbfs = isRawDbfsSession(entry.session.source, offset)
+  val unit = FrequencyWeighting.A.unitLabel(rawDbfs = isRawDbfs)
   val leq = entry.leqA?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
   val max = entry.maxA?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
   val doseValue = if (criterion == DoseCriterion.Osha) entry.session.doseOsha else entry.session.doseNiosh
@@ -563,17 +569,18 @@ private fun SessionHistoryRow(
   FluidListRow(
     title = entry.session.name ?: formatSessionStart(entry.session.startedAt),
     subtitle = stringResource(
-      R.string.history_row_subtitle,
+      R.string.history_row_subtitle_unit,
       formatDurationWords(entry.session.durationSeconds),
       formatDb(leq, locale = locale),
+      unit,
     ),
     meta = if (dose != null) {
-      stringResource(R.string.history_row_meta_dose, formatDb(max, locale = locale), formatPercent(dose, locale))
+      stringResource(R.string.history_row_meta_dose_unit, formatDb(max, locale = locale), unit, formatPercent(dose, locale))
     } else {
-      stringResource(R.string.history_row_meta, formatDb(max, locale = locale))
+      stringResource(R.string.history_row_meta_unit, formatDb(max, locale = locale), unit)
     },
     selected = activeDetail || (selecting && checked),
-    tone = leq?.let { palette.toneFor(it) } ?: FluidTone.Neutral,
+    tone = if (isRawDbfs) FluidTone.Neutral else (leq?.let { palette.toneFor(it) } ?: FluidTone.Neutral),
     leading = {
       if (selecting) {
         // Pure visual selection mark so TalkBack focuses the row once instead of two duplicate toggles.

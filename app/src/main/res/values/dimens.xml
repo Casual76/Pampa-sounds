@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Static launcher widget preview & initial RemoteViews dimensions (XML only; Compose uses FluidTokens). -->
+  <dimen name="widget_preview_radius">24dp</dimen>
+  <dimen name="widget_preview_card_radius">18dp</dimen>
+  <dimen name="widget_preview_padding">12dp</dimen>
+  <dimen name="widget_preview_card_padding">10dp</dimen>
+  <dimen name="widget_preview_gap">8dp</dimen>
+  <dimen name="widget_preview_subgap">2dp</dimen>
+  <dimen name="widget_preview_title_size">15sp</dimen>
+  <dimen name="widget_preview_value_size">26sp</dimen>
+  <dimen name="widget_preview_subtitle_size">12sp</dimen>
+</resources>

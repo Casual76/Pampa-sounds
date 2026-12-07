@@ -120,6 +120,60 @@ class LevelProcessor(
     }
   }
 
+  /**
+   * Flushes any trailing partial tick / partial second at the end of a finite offline audio stream
+   * using their exact sample counts so short clips and non-integer durations lose zero energy.
+   */
+  fun finish(listener: Listener) {
+    if (tickSamples > 0) {
+      val warmedUp = sessionSamples > warmupSamples
+      if (sessionSamples == tickSamples.toLong()) {
+        for (w in 0 until weightingCount) integrators[w].fill(tickSum[w] / tickSamples)
+      }
+      val fast = DoubleArray(weightingCount) { powerToDb(integrators[it][0]) }
+      val slow = DoubleArray(weightingCount) { powerToDb(integrators[it][1]) }
+      val eq = DoubleArray(weightingCount) { powerToDb(tickSum[it] / tickSamples) }
+      for (w in 0 until weightingCount) {
+        secondSum[w] += tickSum[w]
+        sessionSum[w] += tickSum[w]
+        tickSum[w] = 0.0
+        if (warmedUp) {
+          val levels = doubleArrayOf(fast[w], slow[w])
+          for (t in levels.indices) {
+            if (levels[t] > maxLevel[w][t]) maxLevel[w][t] = levels[t]
+            if (levels[t] < minLevel[w][t]) minLevel[w][t] = levels[t]
+          }
+          if (fast[w] > secondFastMax[w]) secondFastMax[w] = fast[w]
+          if (fast[w] < secondFastMin[w]) secondFastMin[w] = fast[w]
+          fastHistograms[w].add(fast[w])
+        }
+      }
+      if (tickPeak > secondPeak) secondPeak = tickPeak
+      if (warmedUp && tickPeak > sessionPeak) sessionPeak = tickPeak
+      listener.onTick(LevelTick(elapsedSeconds, fast, slow, eq, amplitudeToDb(tickPeak)))
+      tickPeak = 0.0
+      tickSamples = 0
+    }
+    if (samplesInSecond > 0) {
+      val eq = DoubleArray(weightingCount) { powerToDb(secondSum[it] / samplesInSecond) }
+      for (w in 0 until weightingCount) secondHistograms[w].add(eq[w])
+      val second = LevelSecond(
+        index = secondIndex++,
+        eqDb = eq,
+        fastMaxDb = DoubleArray(weightingCount) { if (secondFastMax[it].isInfinite()) Double.NaN else secondFastMax[it] },
+        fastMinDb = DoubleArray(weightingCount) { if (secondFastMin[it].isInfinite()) Double.NaN else secondFastMin[it] },
+        peakDb = amplitudeToDb(secondPeak),
+      )
+      secondSum.fill(0.0)
+      secondFastMax.fill(Double.NEGATIVE_INFINITY)
+      secondFastMin.fill(Double.POSITIVE_INFINITY)
+      secondPeak = 0.0
+      samplesInSecond = 0
+      nextTick = 1
+      listener.onSecond(second)
+    }
+  }
+
   fun summary(): LevelSummary {
     fun finite(value: Double) = if (value.isInfinite()) Double.NaN else value
     return LevelSummary(

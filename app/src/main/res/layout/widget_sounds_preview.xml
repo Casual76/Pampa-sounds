@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Static launcher widget-picker preview layout (android:previewLayout) for the Pampa Sounds widget.
+  Uses ONLY RemoteViews-safe views (no <View>), theme-aware colors, and single-line ellipsized text (F8.25d).
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_sounds_preview_bg"
+    android:orientation="vertical"
+    android:padding="@dimen/widget_preview_padding">
+
+  <TextView
+      android:id="@+id/widget_preview_title"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:ellipsize="end"
+      android:maxLines="1"
+      android:text="@string/app_name"
+      android:textColor="@color/widget_preview_text"
+      android:textSize="@dimen/widget_preview_title_size"
+      android:textStyle="bold" />
+
+  <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_marginTop="@dimen/widget_preview_gap"
+      android:layout_weight="1"
+      android:background="@drawable/widget_sounds_preview_card"
+      android:gravity="center_vertical"
+      android:orientation="vertical"
+      android:padding="@dimen/widget_preview_card_padding">
+
+    <TextView
+        android:id="@+id/widget_preview_value"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/widget_preview_sample_db"
+        android:textColor="@color/widget_preview_accent"
+        android:textSize="@dimen/widget_preview_value_size"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_preview_subtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/widget_preview_subgap"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/widget_preview_sample_detail"
+        android:textColor="@color/widget_preview_secondary"
+        android:textSize="@dimen/widget_preview_subtitle_size" />
+  </LinearLayout>
+</LinearLayout>

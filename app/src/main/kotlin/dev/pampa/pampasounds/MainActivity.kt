@@ -1,5 +1,6 @@
 package dev.pampa.pampasounds
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -10,9 +11,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.notify.FluidNotify
+import dev.antigravity.fluidengine.ui.fluid.FluidLaunchOrigin
 import dev.antigravity.fluidengine.ui.fluid.fluidFirstFrame
 import dev.antigravity.fluidengine.ui.glass.field.LocalFluidGlassMotionLight
 import dev.pampa.pampasounds.ui.AppRoot
@@ -21,7 +26,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
+/** Pending navigation command delivered via Quick Settings Tile, Widget, or Share-In analysis. */
+sealed interface LaunchCommand {
+  data object OpenLive : LaunchCommand
+  data class OpenSession(val sessionId: Long) : LaunchCommand
+}
+
 class MainActivity : ComponentActivity() {
+
+  private var pendingCommand by mutableStateOf<LaunchCommand?>(null)
+  private var launchedDirectly by mutableStateOf(false)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -30,17 +44,16 @@ class MainActivity : ComponentActivity() {
       window.isNavigationBarContrastEnforced = false
     }
     fluidFirstFrame()
+    handleLaunchIntent(intent)
     val container = container
     setContent {
-      // Primo fotogramma pronto: lastKnown() legge l'ultima scelta senza bloccare DataStore;
-      // se non esiste ancora (primo avvio dopo aggiornamento da 1.1.x) attende il primo valore reale.
+      // First-frame ready: lastKnown() reads the cached choice without blocking DataStore.
       val initial = remember { lastSettings ?: container.engineSettings.lastKnown() }
       val settings by container.engineSettings.settings.collectAsStateWithLifecycle(initialValue = initial)
       val resolved = settings ?: return@setContent
       SideEffect { lastSettings = resolved }
 
-      // Non raccogliamo `meterEngine.state` intero alla radice (8 Hz): il flag schermo acceso
-      // cambia solo a start/stop o al cambio preferenza, evitando ricomposizioni a 8 Hz di tutta l'app.
+      // Never collect full 8 Hz meterEngine.state at root: only track boolean measuring flag.
       val keepOn by remember(container) {
         combine(
           container.meterEngine.state.map { it.isMeasuring }.distinctUntilChanged(),
@@ -59,14 +72,48 @@ class MainActivity : ComponentActivity() {
 
       CompositionLocalProvider(LocalFluidGlassMotionLight provides glassMotionLight) {
         PampaSoundsTheme(settings = resolved) {
-          AppRoot(container)
+          AppRoot(
+            container = container,
+            launchCommand = pendingCommand,
+            launchedDirectly = launchedDirectly,
+            onConsumeLaunchCommand = { pendingCommand = null },
+          )
         }
       }
     }
   }
 
-  private companion object {
-    // Per processo: una rotazione non deve rileggere il DataStore e lasciare un fotogramma vuoto.
-    var lastSettings: EngineSettings? = null
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    handleLaunchIntent(intent)
+  }
+
+  private fun handleLaunchIntent(intent: Intent?) {
+    if (intent == null) return
+    val fromNotify = FluidNotify.get(this).handleIntent(intent)
+    val sessionId = intent.getLongExtra(EXTRA_OPEN_SESSION_ID, -1L)
+    val openLive = intent.getBooleanExtra(EXTRA_OPEN_LIVE, false)
+    if (FluidLaunchOrigin.isDirect(intent) || fromNotify || sessionId > 0L || openLive) {
+      launchedDirectly = true
+    }
+    when {
+      sessionId > 0L -> {
+        pendingCommand = LaunchCommand.OpenSession(sessionId)
+        intent.removeExtra(EXTRA_OPEN_SESSION_ID)
+      }
+      openLive -> {
+        pendingCommand = LaunchCommand.OpenLive
+        intent.removeExtra(EXTRA_OPEN_LIVE)
+      }
+    }
+  }
+
+  companion object {
+    const val EXTRA_OPEN_LIVE = "dev.pampa.pampasounds.extra.OPEN_LIVE"
+    const val EXTRA_OPEN_SESSION_ID = "dev.pampa.pampasounds.extra.OPEN_SESSION_ID"
+
+    // Process-scoped cache so configuration changes never flash a blank frame.
+    private var lastSettings: EngineSettings? = null
   }
 }

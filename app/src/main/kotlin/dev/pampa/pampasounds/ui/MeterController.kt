@@ -57,7 +57,10 @@ fun rememberMeterController(container: AppContainer): MeterController {
 
   fun launchMeasurement() {
     haptics.play(FluidHapticEvent.ListenStart)
-    MeterService.start(context)
+    if (!MeterService.start(context)) {
+      container.meterEngine.reportStartFailure()
+      return
+    }
     // Notifications are optional: ask once on Android 13+ (tracked persistently in EngineFirstUseStore),
     // never blocking measurement or nagging after a decline.
     if (

@@ -126,6 +126,67 @@ class SessionRecalibrationTest {
     assertEquals(8_000L, dao.rawSession(2L)?.deletedAt)
     assertEquals(0, dao.sampleCount(1L))
   }
+
+  @Test
+  fun `allocateSessionId and saveImportedBatch never collide with existing sessions or tombstones`() = runTest {
+    val dao = FakeSessionDao()
+    val fixedNow = 100_000L
+    val repo = SessionRepository(dao, clock = { fixedNow })
+
+    // Pre-existing session at fixedNow (simulating concurrent live recording or tombstone).
+    dao.insertSessionStrict(
+      SessionEntity(
+        id = fixedNow, startedAt = fixedNow, endedAt = null, name = "Live",
+        source = CaptureSource.Unprocessed.name, sampleRate = 48_000, offsetDb = 130.0,
+        durationSeconds = 0.0, peakDbfs = null, doseNiosh = null, doseOsha = null,
+        bandsDbfs = null, syncId = "live-1", updatedAt = fixedNow,
+      ),
+    )
+    repo.syncSessionIdFloor()
+
+    val nextLiveId = repo.allocateSessionId(fixedNow)
+    assertTrue(nextLiveId > fixedNow)
+
+    val imported = SessionEntity(
+      id = 0L, startedAt = fixedNow, endedAt = fixedNow + 1000L, name = "Import 1",
+      source = "ImportedAudio", sampleRate = 48_000, offsetDb = 0.0,
+      durationSeconds = 1.0, peakDbfs = -6.0, doseNiosh = null, doseOsha = null,
+      bandsDbfs = null, syncId = "imp-1", updatedAt = fixedNow,
+    )
+    val batchIds = repo.saveImportedBatch(
+      listOf(
+        Triple(imported, listOf(SessionStatsEntity(0L, 0, -9.0, -8.0, -10.0, null, null, null, null, null)), emptyList()),
+        Triple(imported.copy(name = "Import 2", syncId = "imp-2"), emptyList(), emptyList()),
+      ),
+    )
+    assertEquals(2, batchIds.size)
+    assertTrue(batchIds.all { it > fixedNow })
+    assertEquals(2, batchIds.toSet().size)
+    assertEquals("Live", dao.rawSession(fixedNow)?.name)
+  }
+
+  @Test
+  fun `recalibrate clears dose when imported audio is set to raw 0 dB offset and computes dose when calibrated`() = runTest {
+    val dao = FakeSessionDao()
+    val repo = SessionRepository(dao, clock = { 50_000L })
+    val rawImport = SessionEntity(
+      id = 20L, startedAt = 1_000L, endedAt = 3_601_000L, name = "Studio Clip",
+      source = "ImportedAudio", sampleRate = 48_000, offsetDb = 0.0, durationSeconds = 3600.0,
+      peakDbfs = -10.0, doseNiosh = null, doseOsha = null, bandsDbfs = null,
+      syncId = "sync-20", updatedAt = 3_601_000L,
+    )
+    dao.upsert(rawImport)
+    dao.insertSamples(
+      List(3600) { sec -> SampleEntity(20L, sec, -45f, -45f, -45f, -44f, -44f, -44f, -46f, -46f, -46f, -35f) },
+    )
+
+    assertTrue(repo.recalibrate(20L, newOffsetDb = 130.0))
+    assertEquals(12.5, dao.getById(20L)!!.doseNiosh!!, 0.5)
+
+    assertTrue(repo.recalibrate(20L, newOffsetDb = 0.0))
+    assertNull(dao.getById(20L)!!.doseNiosh)
+    assertNull(dao.getById(20L)!!.doseOsha)
+  }
 }
 
 private class FakeSessionDao : SessionDao {
@@ -145,12 +206,28 @@ private class FakeSessionDao : SessionDao {
       }
   }
 
+  override suspend fun latestFinished(): SessionListItem? =
+    sessions.value.values
+      .filter { it.endedAt != null && it.deletedAt == null }
+      .maxByOrNull { it.startedAt }
+      ?.let { s ->
+        val a = stats.value[s.id]?.firstOrNull { it.weighting == 0 }
+        SessionListItem(s, a?.leq, a?.maxFast)
+      }
+
   override fun observe(id: Long): Flow<SessionEntity?> = sessions.map { it[id]?.takeIf { s -> s.deletedAt == null } }
   override suspend fun getById(id: Long): SessionEntity? = sessions.value[id]?.takeIf { it.deletedAt == null }
   override fun observeStats(id: Long): Flow<List<SessionStatsEntity>> = stats.map { it[id].orEmpty() }
   override suspend fun samples(id: Long): List<SampleEntity> = samples[id].orEmpty().sortedBy { it.second }
 
+  override suspend fun maxSessionId(): Long = sessions.value.keys.maxOrNull() ?: 0L
+
   override suspend fun upsert(session: SessionEntity) {
+    sessions.value = sessions.value + (session.id to session)
+  }
+
+  override suspend fun insertSessionStrict(session: SessionEntity) {
+    require(session.id !in sessions.value) { "Duplicate session id: ${session.id}" }
     sessions.value = sessions.value + (session.id to session)
   }
 
@@ -160,9 +237,24 @@ private class FakeSessionDao : SessionDao {
     this.stats.value = this.stats.value + (id to stats)
   }
 
+  override suspend fun insertStatsStrict(stats: List<SessionStatsEntity>) {
+    if (stats.isEmpty()) return
+    val id = stats.first().sessionId
+    require(id !in this.stats.value) { "Duplicate stats for session id: $id" }
+    this.stats.value = this.stats.value + (id to stats)
+  }
+
   override suspend fun insertSamples(samples: List<SampleEntity>) {
     for (s in samples) {
       this.samples.getOrPut(s.sessionId) { mutableListOf() }.add(s)
+    }
+  }
+
+  override suspend fun insertSamplesStrict(samples: List<SampleEntity>) {
+    for (s in samples) {
+      val list = this.samples.getOrPut(s.sessionId) { mutableListOf() }
+      require(list.none { it.second == s.second }) { "Duplicate sample second ${s.second} for session ${s.sessionId}" }
+      list.add(s)
     }
   }
 

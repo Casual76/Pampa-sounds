@@ -2,7 +2,13 @@ package dev.pampa.pampasounds
 
 import android.app.Application
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import dev.antigravity.fluidengine.foundation.AppUpdater
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.notify.FluidNotify
+import dev.antigravity.fluidengine.notify.FluidNotifyConfig
+import dev.antigravity.fluidengine.notify.FluidNotifyLabels
+import dev.antigravity.fluidengine.sharein.FluidShareInFiles
 import dev.antigravity.fluidengine.storage.EngineFirstUseStore
 import dev.antigravity.fluidengine.storage.EngineSettingsStore
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
@@ -13,10 +19,14 @@ import dev.pampa.pampasounds.data.SessionRepository
 import dev.pampa.pampasounds.data.SoundsDatabase
 import dev.pampa.pampasounds.settings.MeterSettings
 import dev.pampa.pampasounds.update.soundsUpdater
+import dev.pampa.pampasounds.widget.SoundsGlanceWidget
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class PampaSoundsApp : Application() {
@@ -24,24 +34,73 @@ class PampaSoundsApp : Application() {
 
   override fun onCreate() {
     super.onCreate()
-    // Clean stale exported share files (>24h) and orphaned legacy cache/exports/ folder off the main thread.
+    FluidNotify.install(
+      this,
+      FluidNotifyConfig(
+        smallIcon = R.drawable.ic_stat_meter,
+        labels = FluidNotifyLabels.of(FluidLanguage.of(this)),
+        launchActivity = MainActivity::class.java,
+      ),
+    )
+
+    // Clean stale share exports (>24h), stale share-in temp folders, and orphaned legacy cache/exports/ off Main.
     container.appScope.launch(Dispatchers.IO) {
       FluidShareFiles.clean(this@PampaSoundsApp)
+      FluidShareInFiles.clean(this@PampaSoundsApp)
       File(cacheDir, "exports").takeIf { it.exists() }?.deleteRecursively()
+    }
+
+    // Keep Glance Home widget synced with the 5 appearance fields of EngineSettings (Fluid Engine widget spec).
+    container.appScope.launch {
+      container.engineSettings.settings
+        .map { s ->
+          listOf(s.themeMode, s.accentMode, s.customAccentName, s.dynamicColorEnabled, s.amoledEnabled)
+        }
+        .distinctUntilChanged()
+        .drop(1)
+        .collect {
+          runCatching { SoundsGlanceWidget().updateAll(this@PampaSoundsApp) }
+        }
+    }
+
+    // Refresh Glance Home widget when measurement starts/stops, meter preferences change, or saved sessions change.
+    container.appScope.launch {
+      container.meterEngine.state
+        .map { Triple(it.isMeasuring, it.sessionId, it.tick != null) }
+        .distinctUntilChanged()
+        .drop(1)
+        .collect {
+          runCatching { SoundsGlanceWidget().updateAll(this@PampaSoundsApp) }
+        }
+    }
+    container.appScope.launch {
+      container.meterSettings.preferences
+        .map { Triple(it.weighting, it.timeWeighting, it.doseCriterion) }
+        .distinctUntilChanged()
+        .drop(1)
+        .collect {
+          runCatching { SoundsGlanceWidget().updateAll(this@PampaSoundsApp) }
+        }
+    }
+    container.appScope.launch {
+      container.sessions.observeFinished()
+        .map { list -> list.firstOrNull()?.let { Triple(it.session.id, it.session.updatedAt, it.leqA) } }
+        .distinctUntilChanged()
+        .drop(1)
+        .collect {
+          runCatching { SoundsGlanceWidget().updateAll(this@PampaSoundsApp) }
+        }
     }
   }
 }
 
 /**
- * Gli oggetti che vivono quanto il processo. Niente DI: sono sette, e si leggono tutti da qui.
- *
- * Il motore di misura sta qui e non nel servizio perche' la UI lo legge anche quando il servizio non
- * c'e' (i numeri dell'ultima misura restano a schermo), e il servizio lo comanda soltanto.
+ * Process-scoped application container holding all singletons (storage, audio engine, live activity pill, updater).
  */
 class AppContainer(context: Context) {
   private val app = context.applicationContext
 
-  /** Il processo intero: le scritture di fine misura non devono morire con una schermata. */
+  /** Process-wide coroutine scope: end-of-measurement database writes must outlive any single screen. */
   val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   val engineSettings by lazy { EngineSettingsStore(app) }
@@ -53,9 +112,8 @@ class AppContainer(context: Context) {
   val meterEngine by lazy { MeterEngine(app, sessions, meterSettings, appScope) }
   val updater: AppUpdater by lazy { soundsUpdater(app) }
 
-  /** L'aggiornamento in-app dell'engine, con il suo stato: sopravvive al cambio di scheda, e un download non si ferma. */
+  /** In-app update controller backed by Fluid Engine 4.0: survives tab switches and downloads cleanly. */
   val updateController: FluidUpdateController by lazy {
-    // Il manifest conosce solo la release: la build di debug si confronta con la versione senza suffisso.
     FluidUpdateController(updater, appScope, currentVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug"))
   }
 }

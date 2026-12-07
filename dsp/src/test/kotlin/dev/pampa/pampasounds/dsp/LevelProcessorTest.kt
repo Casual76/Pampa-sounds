@@ -95,4 +95,19 @@ class LevelProcessorTest {
     assertEquals(-20.0, summary.l10Db[a], 1.0)
     assertEquals(-40.0, summary.l90Db[a], 1.5)
   }
+
+  @Test
+  fun `finish svuota il secondo parziale finale con media energetica esatta`() {
+    val rate = 48_000
+    val processor = LevelProcessor(rate)
+    val listener = RecordingListener()
+    val signal = sine(1000.0, rms = 0.1, sampleRate = rate, seconds = 1.4)
+    processor.process(signal, signal.size, listener)
+    assertEquals(1, listener.seconds.size)
+
+    processor.finish(listener)
+    assertEquals(2, listener.seconds.size)
+    assertEquals(-20.0, listener.seconds.last().eqDb[a], 0.15)
+    assertEquals(1.4, processor.summary().durationSeconds, 0.01)
+  }
 }

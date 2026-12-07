@@ -133,6 +133,9 @@ dependencies {
   implementation project(':engine-ui')        // design system (porta con se' Compose e engine-foundation)
   implementation project(':engine-storage')   // tema e aptica su DataStore
   implementation project(':engine-update')    // aggiornamento in-app dal Pampa Store
+  implementation project(':engine-widget')    // widget Home Glance, vetrina e Quick Tile
+  implementation project(':engine-notify')    // Live Updates Android 16 e canali notifiche
+  implementation project(':engine-share-in')  // arrivi audio/CSV da altre app per analisi DSP
 
   implementation "androidx.core:core-ktx:${engine.coreKtx}"
   implementation "androidx.activity:activity-compose:${engine.activityCompose}"

@@ -178,6 +178,9 @@
   <string name="history_row_subtitle">%1$s · Leq %2$s dB(A)</string>
   <string name="history_row_meta">Max %1$s dB(A)</string>
   <string name="history_row_meta_dose">Max %1$s dB(A) · dose %2$s</string>
+  <string name="history_row_subtitle_unit">%1$s · Leq %2$s %3$s</string>
+  <string name="history_row_meta_unit">Max %1$s %2$s</string>
+  <string name="history_row_meta_dose_unit">Max %1$s %2$s · dose %3$s</string>
   <string name="delete_session_title">Delete session?</string>
   <string name="delete_session_message_named">%1$s: its chart and data will be permanently deleted.</string>
   <string name="delete_session_message_generic">The chart and data for this measurement will be permanently deleted.</string>
@@ -325,6 +328,10 @@
   <string name="session_export_failed_memory">Not enough memory available to render the image card.</string>
   <string name="session_export_failed_io">Unable to save the exported file to storage.</string>
   <string name="session_export_csv_summary">Raw 1-second Leq A/C/Z, Fast min/max and peak values in calibrated dB SPL.</string>
+  <string name="session_export_csv_summary_raw">Raw 1-second Leq A/C/Z, Fast min/max and peak values in digital full scale (dBFS).</string>
+  <string name="session_chart_too_short">Clip is shorter than 2 seconds — summary levels are shown below.</string>
+  <string name="session_exposure_uncalibrated_detail">Not computed for raw dBFS</string>
+  <string name="session_detail_calibration_raw_subtitle">Raw digital full scale — tap to apply an SPL offset</string>
   <string name="pdf_summary_title">Acoustic report</string>
   <string name="pdf_twa_detail_criterion">8-hour equivalent (%1$s)</string>
   <string name="pdf_projected_detail_criterion">If this noise continued for 8 hours (%1$s)</string>
@@ -335,4 +342,35 @@
   <string name="settings_dose_niosh_option">NIOSH (85 dB, 3 dB exchange)</string>
   <string name="settings_dose_osha_option">OSHA (90 dB, 5 dB exchange)</string>
   <string name="settings_dose_help">Highlights your preferred occupational exposure standard in live and saved views.</string>
+
+  <!-- Phase 3: Widget Glance, Quick Tile, Live Updates & Share-In DSP Analysis -->
+  <string name="widget_sounds_title">Sound Level Meter</string>
+  <string name="widget_sounds_description">Live decibels or latest saved acoustic session at a glance.</string>
+  <string name="widget_preview_sample_db">54.2 dB(A)</string>
+  <string name="widget_preview_sample_detail">Leq · Quiet room</string>
+  <string name="widget_initial_placeholder">— dB(A)</string>
+  <string name="widget_status_live">Measuring now</string>
+  <string name="widget_status_last">Last session</string>
+  <string name="widget_empty_title">No sessions yet</string>
+  <string name="widget_empty_detail">Tap to start measuring</string>
+  <string name="widget_open_cd">Open Pampa Sounds</string>
+  <string name="widget_row_max">Fast Max</string>
+  <string name="widget_row_max_slow">Slow Max</string>
+  <string name="widget_row_dose">Exposure dose</string>
+  <string name="settings_section_widget">Home widget</string>
+  <string name="settings_section_quick_tile">Quick Settings</string>
+  <string name="tile_meter_label">Sound Meter</string>
+  <string name="tile_meter_description">Open Pampa Sounds to start measuring, or stop an active measurement from Quick Settings.</string>
+  <string name="tile_meter_idle_subtitle">Tap to measure</string>
+  <string name="tile_meter_live_subtitle">Measuring</string>
+  <string name="live_pill_title">Measuring · %1$s</string>
+  <string name="live_pill_title_idle">Measuring</string>
+  <string name="share_in_title">Analyze in Pampa Sounds</string>
+  <string name="share_in_dest_calibrated_title">Apply mic offset (dB SPL)</string>
+  <string name="share_in_dest_calibrated_subtitle">Applies your current microphone offset (%1$s dB) as an assumed SPL estimate; CSV keeps its own values</string>
+  <string name="share_in_dest_raw_title">Raw dBFS (0 dB offset)</string>
+  <string name="share_in_dest_raw_subtitle">Keeps digital full-scale levels with no exposure dose; CSV keeps its own SPL values</string>
+  <string name="share_in_error_unsupported">Unsupported or empty audio/CSV file.</string>
+  <string name="source_imported_audio">Imported audio file</string>
+  <string name="source_imported_csv">Imported CSV session</string>
 </resources>

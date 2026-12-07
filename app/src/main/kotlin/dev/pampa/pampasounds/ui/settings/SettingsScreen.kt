@@ -1,5 +1,6 @@
 package dev.pampa.pampasounds.ui.settings
 
+import android.content.ComponentName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,12 +53,19 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.fluidAppearanceSection
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection
 import dev.antigravity.fluidengine.ui.fluid.fluidUpdateSection
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.widget.FluidQuickTileCard
+import dev.antigravity.fluidengine.widget.FluidQuickTileOffer
+import dev.antigravity.fluidengine.widget.FluidWidgetEntry
+import dev.antigravity.fluidengine.widget.FluidWidgetPreview
+import dev.antigravity.fluidengine.widget.FluidWidgetShowcase
+import dev.antigravity.fluidengine.widget.FluidWidgetSize
 import dev.pampa.pampasounds.AppContainer
 import dev.pampa.pampasounds.BuildConfig
 import dev.pampa.pampasounds.R
@@ -68,11 +76,15 @@ import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.TimeWeighting
 import dev.pampa.pampasounds.dsp.dbfsToSpl
 import dev.pampa.pampasounds.settings.MeterPreferences
+import dev.pampa.pampasounds.tile.MeterTileService
 import dev.pampa.pampasounds.ui.LocalSoundsConfirmation
 import dev.pampa.pampasounds.ui.format.formatDb
 import dev.pampa.pampasounds.ui.format.labelRes
 import dev.pampa.pampasounds.ui.format.shortLabel
 import dev.pampa.pampasounds.ui.theme.PampaSoundsBrand
+import dev.pampa.pampasounds.widget.SoundsWidgetContent
+import dev.pampa.pampasounds.widget.SoundsWidgetReceiver
+import dev.pampa.pampasounds.widget.SoundsWidgetSnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -128,6 +140,40 @@ fun SettingsScreen(container: AppContainer) {
     FluidSelectOption(DoseCriterion.Niosh, stringResource(R.string.settings_dose_niosh_option)),
     FluidSelectOption(DoseCriterion.Osha, stringResource(R.string.settings_dose_osha_option)),
   )
+  val context = LocalContext.current
+  val appContext = remember(context) { context.applicationContext }
+  val language = fluidLanguage()
+  val appName = stringResource(R.string.app_name)
+  val widgetTitle = stringResource(R.string.widget_sounds_title)
+  val widgetDescription = stringResource(R.string.widget_sounds_description)
+  val widgetSample = remember(appContext, language) { SoundsWidgetSnapshot.sample(appContext) }
+  val widgetEntries = remember(appContext, widgetTitle, widgetDescription, widgetSample, engineSettings, language) {
+    listOf(
+      FluidWidgetEntry(
+        provider = ComponentName(appContext, SoundsWidgetReceiver::class.java),
+        title = widgetTitle,
+        description = widgetDescription,
+        preview = FluidWidgetPreview.Glance {
+          SoundsWidgetContent(
+            context = appContext,
+            snapshot = widgetSample,
+            settings = engineSettings,
+          )
+        },
+        sizes = FluidWidgetSize.all(language),
+      ),
+    )
+  }
+  val tileLabel = stringResource(R.string.tile_meter_label)
+  val tileDescription = stringResource(R.string.tile_meter_description)
+  val tileOffer = remember(appContext, tileLabel, tileDescription) {
+    FluidQuickTileOffer(
+      service = ComponentName(appContext, MeterTileService::class.java),
+      label = tileLabel,
+      description = tileDescription,
+      icon = R.drawable.ic_stat_meter,
+    )
+  }
 
   FluidScreen(
     title = stringResource(R.string.settings_title),
@@ -320,6 +366,24 @@ fun SettingsScreen(container: AppContainer) {
       shared = appearanceOrigin,
       onFollowShared = { scope.launch { container.engineSettings.followShared() } },
     )
+
+    item(key = "widget-header") { FluidSectionHeader(title = stringResource(R.string.settings_section_widget)) }
+    item(key = "widget-showcase") {
+      FluidWidgetShowcase(
+        entries = widgetEntries,
+        appName = appName,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    }
+
+    // Quick Settings Tile belongs in its own Settings section, never inside FluidWidgetShowcase (F8.25b).
+    item(key = "quick-tile-header") { FluidSectionHeader(title = stringResource(R.string.settings_section_quick_tile)) }
+    item(key = "quick-tile") {
+      FluidQuickTileCard(
+        offer = tileOffer,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    }
 
     val update = container.updateController
     fluidUpdateSection(

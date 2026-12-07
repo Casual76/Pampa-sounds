@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <color name="window_background">#FF0E1213</color>
+  <!-- Anteprima statica launcher del widget (RemoteViews, tema scuro). -->
+  <color name="widget_preview_bg">#FF111719</color>
+  <color name="widget_preview_card">#FF1B2326</color>
+  <color name="widget_preview_text">#FFEAF0F2</color>
+  <color name="widget_preview_secondary">#FF9BAEB4</color>
+  <color name="widget_preview_accent">#FF5CD3E2</color>
+  <color name="widget_icon_mask">#FFFFFFFF</color>
 </resources>

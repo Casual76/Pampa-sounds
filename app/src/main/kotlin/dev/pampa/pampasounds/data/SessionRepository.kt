@@ -10,8 +10,10 @@ import dev.pampa.pampasounds.dsp.SILENCE_DBFS
 import dev.pampa.pampasounds.dsp.TimeWeighting
 import dev.pampa.pampasounds.dsp.dbToPower
 import dev.pampa.pampasounds.dsp.powerToDb
+import dev.pampa.pampasounds.ui.format.isRawDbfsSession
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -49,8 +51,21 @@ class SessionRepository(
   private val dao: SessionDao,
   private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
+  private val lastAllocatedId = AtomicLong(0L)
+
+  /** Allocates a strictly increasing session ID above both the wall clock and any persisted row ID. */
+  fun allocateSessionId(suggested: Long = clock()): Long =
+    lastAllocatedId.updateAndGet { prev -> maxOf(suggested, prev + 1L) }
+
+  /** Seeds [lastAllocatedId] from existing database rows so live measurements never collide with prior imports. */
+  suspend fun syncSessionIdFloor() {
+    val dbMax = dao.maxSessionId()
+    lastAllocatedId.updateAndGet { prev -> maxOf(prev, dbMax) }
+  }
 
   fun observeFinished(): Flow<List<SessionListItem>> = dao.observeFinished()
+
+  suspend fun latestFinished(): SessionListItem? = dao.latestFinished()
 
   fun observeDetail(id: Long): Flow<SessionDetail?> =
     combine(dao.observe(id), dao.observeStats(id)) { session, stats ->
@@ -80,9 +95,9 @@ class SessionRepository(
   suspend fun recalibrate(id: Long, newOffsetDb: Double): Boolean {
     if (!newOffsetDb.isFinite()) return false
     val clampedOffset = ((newOffsetDb.coerceIn(MIN_OFFSET_DB, MAX_OFFSET_DB)) * 10.0).roundToInt() / 10.0
-    dao.getById(id) ?: return false
+    val session = dao.getById(id) ?: return false
     val samples = dao.samples(id)
-    val (niosh, osha) = if (samples.isNotEmpty()) {
+    val (niosh, osha) = if (samples.isNotEmpty() && !isRawDbfsSession(session.source, clampedOffset)) {
       withContext(Dispatchers.Default) {
         computeRecalibratedDoses(samples.map { it.eqA.toDouble() }, clampedOffset)
       }
@@ -101,6 +116,30 @@ class SessionRepository(
     ids.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> dao.softDeleteAll(chunk, now) }
   }
 
+  /**
+   * Atomically persists an entire batch of analyzed imported sessions in a single Room transaction
+   * with DB-allocated non-colliding IDs and ABORT conflict checks.
+   */
+  suspend fun saveImportedBatch(
+    batch: List<Triple<SessionEntity, List<SessionStatsEntity>, List<SampleEntity>>>,
+  ): List<Long> {
+    if (batch.isEmpty()) return emptyList()
+    val now = clock()
+    val normalized = batch.map { (session, stats, samples) ->
+      Triple(
+        session.copy(
+          syncId = session.syncId.ifBlank { UUID.randomUUID().toString() },
+          updatedAt = if (session.updatedAt > 0L) session.updatedAt else (session.endedAt ?: session.startedAt),
+        ),
+        stats,
+        samples,
+      )
+    }
+    val ids = dao.insertImportedBatch(normalized, maxOf(now, lastAllocatedId.get() + 1L))
+    ids.maxOrNull()?.let { maxId -> lastAllocatedId.updateAndGet { prev -> maxOf(prev, maxId) } }
+    return ids
+  }
+
   // --- Writes from MeterEngine ---
 
   suspend fun create(session: SessionEntity) {
@@ -108,7 +147,7 @@ class SessionRepository(
       syncId = session.syncId.ifBlank { UUID.randomUUID().toString() },
       updatedAt = if (session.updatedAt > 0L) session.updatedAt else session.startedAt,
     )
-    dao.upsert(normalized)
+    dao.insertSessionStrict(normalized)
   }
 
   suspend fun appendSeconds(sessionId: Long, seconds: List<LevelSecond>) {
@@ -155,6 +194,7 @@ class SessionRepository(
    * and NIOSH/OSHA dose from the persisted per-second samples.
    */
   suspend fun recoverUnfinished() {
+    syncSessionIdFloor()
     for (session in dao.unfinished()) {
       val samples = dao.samples(session.id)
       if (samples.size < MIN_SECONDS_TO_KEEP) {
@@ -209,7 +249,7 @@ class SessionRepository(
     /** Measurements shorter than 3 seconds are discarded as accidental taps. */
     const val MIN_SECONDS_TO_KEEP = 3
     private const val DELETE_CHUNK_SIZE = 500
-    internal const val MIN_OFFSET_DB = 40.0
+    internal const val MIN_OFFSET_DB = -30.0
     internal const val MAX_OFFSET_DB = 180.0
   }
 }

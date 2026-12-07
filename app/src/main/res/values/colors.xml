@@ -4,4 +4,11 @@
        tutti dal tema. -->
   <color name="window_background">#FFF6F8F9</color>
   <color name="ic_launcher_background">#FF0B5560</color>
+  <!-- Anteprima statica launcher del widget (RemoteViews, tema chiaro). -->
+  <color name="widget_preview_bg">#FFF2F6F7</color>
+  <color name="widget_preview_card">#FFFFFFFF</color>
+  <color name="widget_preview_text">#FF12181A</color>
+  <color name="widget_preview_secondary">#FF536368</color>
+  <color name="widget_preview_accent">#FF0B7A8A</color>
+  <color name="widget_icon_mask">#FFFFFFFF</color>
 </resources>

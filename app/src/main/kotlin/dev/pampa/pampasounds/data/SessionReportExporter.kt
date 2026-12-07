@@ -10,7 +10,6 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.output.FluidPdfDocument
 import dev.antigravity.fluidengine.ui.fluid.output.fluidPdfDocument
 import dev.pampa.pampasounds.R
-import dev.pampa.pampasounds.dsp.CaptureSource
 import dev.pampa.pampasounds.dsp.DoseCriterion
 import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.NoiseDose
@@ -27,7 +26,8 @@ import dev.pampa.pampasounds.ui.format.formatHourMinute
 import dev.pampa.pampasounds.ui.format.formatPercent
 import dev.pampa.pampasounds.ui.format.formatSampleRateKhz
 import dev.pampa.pampasounds.ui.format.formatSessionStartAbsolute
-import dev.pampa.pampasounds.ui.format.labelRes
+import dev.pampa.pampasounds.ui.format.isRawDbfsSession
+import dev.pampa.pampasounds.ui.format.sourceLabelRes
 import dev.pampa.pampasounds.ui.format.unitLabel
 import dev.pampa.pampasounds.ui.theme.PampaSoundsTheme
 import dev.pampa.pampasounds.ui.theme.rememberLevelPalette
@@ -54,8 +54,10 @@ fun buildSessionPdfDocument(
 ): FluidPdfDocument {
   val session = detail.session
   val offset = session.offsetDb
+  val isRawDbfs = isRawDbfsSession(session.source, offset)
   val stats = detail.stats[weighting]
-  val unit = weighting.unitLabel()
+  val unit = weighting.unitLabel(rawDbfs = isRawDbfs)
+  val peakUnit = if (isRawDbfs) "dBFS(Z)" else "dB(Z)"
   val appName = context.getString(R.string.app_name)
   val fastLabel = context.getString(R.string.label_fast)
   val startLabel = formatSessionStartAbsolute(session.startedAt, locale = locale)
@@ -64,22 +66,21 @@ fun buildSessionPdfDocument(
 
   fun spl(dbfs: Double?): String = formatDb(dbfs?.let { dbfsToSpl(it, offset) }, locale = locale)
 
-  val niosh = session.doseNiosh ?: 0.0
-  val osha = session.doseOsha ?: 0.0
+  val niosh = session.doseNiosh
+  val osha = session.doseOsha
   val primaryDose = if (criterion == DoseCriterion.Osha) osha else niosh
   val criterionLabel = if (criterion == DoseCriterion.Osha) {
     context.getString(R.string.live_dose_osha)
   } else {
     context.getString(R.string.live_dose_niosh)
   }
-  val twa = NoiseDose.timeWeightedAverage(primaryDose, criterion)
-  val projected = if (session.durationSeconds >= 60.0) {
+  val twa = primaryDose?.let { NoiseDose.timeWeightedAverage(it, criterion) }
+  val projected = if (primaryDose != null && session.durationSeconds >= 60.0) {
     formatPercent(NoiseDose.projected(primaryDose, session.durationSeconds), locale)
   } else {
     "—"
   }
-  val micLabel = runCatching { context.getString(CaptureSource.valueOf(session.source).labelRes()) }
-    .getOrDefault(session.source)
+  val micLabel = sourceLabelRes(session.source)?.let { context.getString(it) } ?: session.source
   val bands = session.bands()
   val lightPrintSettings = EngineSettings(themeMode = ThemeMode.LIGHT)
 
@@ -126,12 +127,12 @@ fun buildSessionPdfDocument(
     row("L10", "${spl(stats?.l10)} $unit", context.getString(R.string.session_l10_detail))
     row("L50", "${spl(stats?.l50)} $unit", context.getString(R.string.session_l50_detail))
     row("L90", "${spl(stats?.l90)} $unit", context.getString(R.string.session_l90_detail))
-    row(context.getString(R.string.live_stat_peak), "${spl(session.peakDbfs)} dB(Z)", context.getString(R.string.live_stat_peak_detail))
+    row(context.getString(R.string.live_stat_peak), "${spl(session.peakDbfs)} $peakUnit", context.getString(R.string.live_stat_peak_detail))
 
     divider()
     heading(context.getString(R.string.session_section_exposure))
-    row(context.getString(R.string.live_dose_niosh), formatPercent(niosh, locale), context.getString(R.string.session_dose_niosh_detail))
-    row(context.getString(R.string.live_dose_osha), formatPercent(osha, locale), context.getString(R.string.session_dose_osha_detail))
+    row(context.getString(R.string.live_dose_niosh), niosh?.let { formatPercent(it, locale) } ?: "—", context.getString(R.string.session_dose_niosh_detail))
+    row(context.getString(R.string.live_dose_osha), osha?.let { formatPercent(it, locale) } ?: "—", context.getString(R.string.session_dose_osha_detail))
     row(
       context.getString(R.string.session_twa_title),
       twa?.let { "${formatDb(it, locale = locale)} dB(A)" } ?: "—",
@@ -177,7 +178,9 @@ fun buildSessionPdfDocument(
     row(
       context.getString(R.string.session_detail_calibration),
       "${formatDb(session.offsetDb, locale = locale)} dB",
-      context.getString(R.string.session_detail_calibration_subtitle),
+      context.getString(
+        if (isRawDbfs) R.string.session_detail_calibration_raw_subtitle else R.string.session_detail_calibration_subtitle,
+      ),
     )
 
     space(12f)

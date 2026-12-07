@@ -61,6 +61,7 @@ import dev.pampa.pampasounds.ui.format.formatDb
 import dev.pampa.pampasounds.ui.format.formatDuration
 import dev.pampa.pampasounds.ui.format.formatPercent
 import dev.pampa.pampasounds.ui.format.formatSessionStartAbsolute
+import dev.pampa.pampasounds.ui.format.isRawDbfsSession
 import dev.pampa.pampasounds.ui.format.unitLabel
 import dev.pampa.pampasounds.ui.theme.CautionDb
 import dev.pampa.pampasounds.ui.theme.DangerDb
@@ -187,8 +188,11 @@ internal fun SessionExportSheet(
           )
         }
         ExportFormat.Csv -> {
+          val isRawDbfs = isRawDbfsSession(session.source, session.offsetDb)
           Text(
-            text = stringResource(R.string.session_export_csv_summary),
+            text = stringResource(
+              if (isRawDbfs) R.string.session_export_csv_summary_raw else R.string.session_export_csv_summary,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -288,11 +292,12 @@ private fun SessionSummaryCard(
 ) {
   val session = detail.session
   val offset = session.offsetDb
+  val isRawDbfs = isRawDbfsSession(session.source, offset)
   val stats = detail.stats[weighting]
   val leq = stats?.leq?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
   val max = stats?.maxFast?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
   val min = stats?.minFast?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
-  val unit = weighting.unitLabel()
+  val unit = weighting.unitLabel(rawDbfs = isRawDbfs)
   val isOsha = criterion == DoseCriterion.Osha
   val doseValue = if (isOsha) session.doseOsha else session.doseNiosh
   val doseLabel = stringResource(if (isOsha) R.string.live_dose_osha else R.string.live_dose_niosh)
@@ -344,17 +349,21 @@ private fun SessionSummaryCard(
 
         FluidGauge(
           value = (leq ?: Double.NEGATIVE_INFINITY).toFloat(),
-          range = 20f..120f,
+          range = if (isRawDbfs) -100f..0f else 20f..120f,
           style = FluidGaugeStyle.Arc,
           label = "${stringResource(R.string.live_stat_leq)} · $unit",
           valueText = { v -> if (!v.isFinite()) "—" else formatDb(v.toDouble(), locale = locale) },
-          minLabel = "20",
-          maxLabel = "120",
-          thresholds = listOf(
-            FluidGaugeThreshold(CautionDb.toFloat(), color = palette.caution),
-            FluidGaugeThreshold(DangerDb.toFloat(), color = palette.danger),
-          ),
-          color = palette.safe,
+          minLabel = if (isRawDbfs) "-100" else "20",
+          maxLabel = if (isRawDbfs) "0" else "120",
+          thresholds = if (isRawDbfs) {
+            emptyList()
+          } else {
+            listOf(
+              FluidGaugeThreshold(CautionDb.toFloat(), color = palette.caution),
+              FluidGaugeThreshold(DangerDb.toFloat(), color = palette.danger),
+            )
+          },
+          color = if (isRawDbfs) MaterialTheme.colorScheme.primary else palette.safe,
           size = gaugeSize,
         )
 
@@ -364,7 +373,7 @@ private fun SessionSummaryCard(
         ) {
           CardStat(stringResource(R.string.live_stat_max), formatDb(max, locale = locale))
           CardStat(stringResource(R.string.live_stat_min), formatDb(min, locale = locale))
-          CardStat(doseLabel, formatPercent(doseValue ?: 0.0, locale))
+          CardStat(doseLabel, doseValue?.let { formatPercent(it, locale) } ?: "—")
         }
 
         if (chartHeight != null && samples.size >= 2) {
