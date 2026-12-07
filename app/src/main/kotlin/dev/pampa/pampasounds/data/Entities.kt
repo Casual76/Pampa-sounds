@@ -1,5 +1,6 @@
 package dev.pampa.pampasounds.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -7,20 +8,19 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * Una misura.
+ * A recorded measurement session.
  *
- * L'id e' l'istante d'inizio in millisecondi: si conosce prima di toccare il database, quindi i
- * secondi possono essere scritti mentre la riga della sessione e' ancora in viaggio, e due sessioni
- * nello stesso millisecondo non esistono.
- *
- * **I livelli stanno in dBFS, la calibrazione a parte ([offsetDb]).** Chi legge somma: cosi' una
- * sessione ricalibrata ha tutti i suoi numeri spostati insieme, e nessuno e' mai mezzo vecchio.
+ * Levels are stored in raw dBFS alongside [offsetDb]: recalibrating [offsetDb] shifts every
+ * derived metric and recomputes NIOSH/OSHA dose cleanly without touching raw samples.
  */
-@Entity(tableName = "sessions")
+@Entity(
+  tableName = "sessions",
+  indices = [Index(value = ["syncId"], unique = true)],
+)
 data class SessionEntity(
   @PrimaryKey val id: Long,
   val startedAt: Long,
-  /** Null mentre la misura e' in corso (o se l'app e' morta prima di chiuderla). */
+  /** Null while measuring (or if the process died before finishing). */
   val endedAt: Long?,
   val name: String?,
   /** `CaptureSource.name` */
@@ -28,16 +28,26 @@ data class SessionEntity(
   val sampleRate: Int,
   val offsetDb: Double,
   val durationSeconds: Double,
-  /** Picco non pesato, dBFS. */
+  /** Unweighted peak, dBFS. */
   val peakDbfs: Double?,
-  /** Dose a fine misura, in percentuale, gia' calcolata con [offsetDb]. */
+  /** Dose at session end (or after recalibration), percent, computed with [offsetDb]. */
   val doseNiosh: Double?,
   val doseOsha: Double?,
-  /** Spettro medio a terzi d'ottava (Z, dBFS), trenta valori separati da virgola. */
+  /** Average 1/3-octave spectrum (Z, dBFS), 30 comma-separated values. */
   val bandsDbfs: String?,
+  /** Free-form user notes for this session (added in schema v2). */
+  val notes: String? = null,
+  /** Stable globally-unique identifier for encrypted cross-device sync (added in schema v2). */
+  @ColumnInfo(defaultValue = "")
+  val syncId: String = "",
+  /** Last modification timestamp in epoch millis (added in schema v2). */
+  @ColumnInfo(defaultValue = "0")
+  val updatedAt: Long = 0L,
+  /** Soft-delete tombstone timestamp for sync (added in schema v2). */
+  val deletedAt: Long? = null,
 )
 
-/** Le statistiche di una sessione per una pesatura. Tre righe per sessione: A, C, Z. */
+/** Per-weighting statistics for a session. Three rows per session: A, C, Z. */
 @Entity(
   tableName = "session_stats",
   primaryKeys = ["sessionId", "weighting"],
@@ -64,7 +74,7 @@ data class SessionStatsEntity(
   val l90: Double?,
 )
 
-/** Un secondo di misura: la riga dello storico. Le colonne sono per pesatura (A, C, Z). */
+/** One second of timeline data with A, C and Z weightings. */
 @Entity(
   tableName = "samples",
   primaryKeys = ["sessionId", "second"],
@@ -93,7 +103,7 @@ data class SampleEntity(
   val peak: Float,
 )
 
-/** Una riga dell'elenco: la sessione e i due numeri che si leggono a colpo d'occhio, in A. */
+/** List row projection: session + primary A-weighted Leq and Fast max. */
 data class SessionListItem(
   @Embedded val session: SessionEntity,
   val leqA: Double?,

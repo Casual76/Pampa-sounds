@@ -21,6 +21,7 @@ import dev.pampa.pampasounds.dsp.TICKS_PER_SECOND
 import dev.pampa.pampasounds.dsp.ThirdOctave
 import dev.pampa.pampasounds.dsp.powerToDb
 import dev.pampa.pampasounds.settings.MeterSettings
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -166,6 +167,8 @@ class MeterEngine(
       doseNiosh = null,
       doseOsha = null,
       bandsDbfs = null,
+      syncId = UUID.randomUUID().toString(),
+      updatedAt = startedAt,
     )
     session = entity
     enqueue { repository.create(entity) }

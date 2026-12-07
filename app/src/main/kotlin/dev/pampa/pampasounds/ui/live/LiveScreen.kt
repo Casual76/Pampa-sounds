@@ -11,29 +11,50 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidColumnSection
+import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidGauge
+import dev.antigravity.fluidengine.ui.fluid.FluidGaugeStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGaugeThreshold
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassBadge
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassSize
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabsSize
 import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
 import dev.antigravity.fluidengine.ui.fluid.FluidRowValue
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
+import dev.antigravity.fluidengine.ui.fluid.fluidColumns
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidPermissionSource
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.GraphicEq
+import dev.antigravity.fluidengine.ui.fluid.icons.Info
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
 import dev.antigravity.fluidengine.ui.fluid.icons.Stop
+import dev.antigravity.fluidengine.ui.fluid.icons.Tune
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
@@ -59,7 +80,6 @@ import dev.pampa.pampasounds.settings.MeterPreferences
 import dev.pampa.pampasounds.ui.MeterController
 import dev.pampa.pampasounds.ui.MicPermissionProblem
 import dev.pampa.pampasounds.ui.SoundsTab
-import dev.pampa.pampasounds.ui.charts.LevelGauge
 import dev.pampa.pampasounds.ui.charts.LevelLineChart
 import dev.pampa.pampasounds.ui.charts.TimeLabel
 import dev.pampa.pampasounds.ui.format.ReferenceLevels
@@ -70,6 +90,8 @@ import dev.pampa.pampasounds.ui.format.labelRes
 import dev.pampa.pampasounds.ui.format.referenceFor
 import dev.pampa.pampasounds.ui.format.shortLabel
 import dev.pampa.pampasounds.ui.format.unitLabel
+import dev.pampa.pampasounds.ui.theme.CautionDb
+import dev.pampa.pampasounds.ui.theme.DangerDb
 import dev.pampa.pampasounds.ui.theme.LevelPalette
 import dev.pampa.pampasounds.ui.theme.rememberLevelPalette
 import kotlinx.coroutines.flow.StateFlow
@@ -93,8 +115,9 @@ private data class LiveChromeState(
 }
 
 /**
- * Primary sound level meter tab: live reading, statistics, 30-second trace, NIOSH/OSHA dose,
- * percentiles and reference levels.
+ * Primary sound level meter tab: R35 `FluidGauge` with 70/85 dB thresholds, `FluidGlassTabs` for
+ * A/C/Z and Fast/Slow, `FluidGlassButtonGroup` quick actions, adaptive 2-column tablet layout via
+ * `fluidColumns`, statistics, 30-second trace, NIOSH/OSHA dose, percentiles and reference levels.
  */
 @Composable
 fun LiveScreen(
@@ -121,125 +144,156 @@ fun LiveScreen(
   val prefs by container.meterSettings.preferences.collectAsStateWithLifecycle(initialValue = MeterPreferences())
   val scope = rememberCoroutineScope()
   val palette = rememberLevelPalette()
+  val metrics = rememberFluidScreenMetrics()
+  val columns = metrics.columns(maxColumns = 2)
+  var showInfo by remember { mutableStateOf(false) }
 
   val timeLabel = stringResource(prefs.timeWeighting.labelRes())
 
   FluidScreen(
     title = stringResource(R.string.live_title),
     subtitle = subtitleFor(chrome),
+    contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
+    metrics = metrics,
     ambient = remember { FluidAmbient(tone = FluidHeroTone.Primary) },
   ) {
-    item(key = "gauge") {
-      LiveGaugeCard(
-        stateFlow = engine.state,
-        isFront = isFront,
-        prefs = prefs,
-        palette = palette,
-        onWeightingChange = { scope.launch { container.meterSettings.setWeighting(it) } },
-        onTimeWeightingChange = { scope.launch { container.meterSettings.setTimeWeighting(it) } },
-      )
-    }
-
-    item(key = "control") {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (chrome.isMeasuring) {
-          FluidButton(
-            text = stringResource(R.string.action_stop_and_save),
-            onClick = meter.stop,
-            style = FluidButtonStyle.Destructive,
-            size = FluidButtonSize.Large,
-            fillWidth = true,
-            haptic = null,
-            leading = { Icon(FluidIcons.Filled.Stop, contentDescription = null) },
-          )
-        } else {
-          val sourceModifier = if (isFront) {
-            Modifier.fluidPermissionSource(
-              meter.micPermission,
-              shape = FluidButtonDefaults.shape(FluidButtonSize.Large),
-            )
-          } else {
-            Modifier
-          }
-          FluidButton(
-            text = stringResource(
-              if (chrome.status == MeterStatus.Idle) R.string.action_start_measuring else R.string.action_new_measurement,
-            ),
-            onClick = meter.start,
-            size = FluidButtonSize.Large,
-            fillWidth = true,
-            modifier = sourceModifier,
-            haptic = null,
-            leading = { Icon(FluidIcons.Mic, contentDescription = null) },
-          )
-        }
-        Text(
-          text = stringResource(
-            if (chrome.isMeasuring) R.string.live_control_caption_measuring else R.string.live_control_caption_idle,
-          ),
-          modifier = Modifier.fillMaxWidth(),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          textAlign = TextAlign.Center,
-        )
-      }
-    }
-
     noticeItem(chrome, meter)
 
-    item(key = "stats-header") {
-      FluidSectionHeader(
-        title = stringResource(R.string.live_section_stats),
-        detail = if (!chrome.hasSummary) null else stringResource(R.string.live_section_stats_detail, prefs.weighting.shortLabel(), timeLabel),
-      )
-    }
-    item(key = "stats") {
-      LiveStatsSection(engine = engine, isFront = isFront, prefs = prefs, palette = palette)
-    }
+    fluidColumns(
+      key = "live-dashboard",
+      columns = columns,
+      sections = listOf(
+        FluidColumnSection(key = "hero") {
+          Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            LiveGaugeCard(
+              stateFlow = engine.state,
+              isFront = isFront,
+              prefs = prefs,
+              palette = palette,
+              onWeightingChange = { scope.launch { container.meterSettings.setWeighting(it) } },
+              onTimeWeightingChange = { scope.launch { container.meterSettings.setTimeWeighting(it) } },
+              onOpenSpectrum = { onOpenTab(SoundsTab.Spectrum) },
+              onOpenCalibration = { onOpenTab(SoundsTab.Settings) },
+              onShowInfo = { showInfo = true },
+            )
+            LiveControlBlock(chrome = chrome, meter = meter, isFront = isFront)
+          }
+        },
+        FluidColumnSection(key = "stats") {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FluidSectionHeader(
+              title = stringResource(R.string.live_section_stats),
+              detail = if (!chrome.hasSummary) null else stringResource(R.string.live_section_stats_detail, prefs.weighting.shortLabel(), timeLabel),
+            )
+            LiveStatsSection(engine = engine, isFront = isFront, prefs = prefs, palette = palette)
+          }
+        },
+        FluidColumnSection(key = "recent") {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FluidSectionHeader(title = stringResource(R.string.live_section_recent), detail = timeLabel)
+            LiveRecentCard(
+              engine = engine,
+              isFront = isFront,
+              prefs = prefs,
+              palette = palette,
+              onOpenHistory = { onOpenTab(SoundsTab.History) },
+            )
+          }
+        },
+        FluidColumnSection(key = "exposure") {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FluidSectionHeader(
+              title = stringResource(R.string.live_section_exposure),
+              detail = stringResource(R.string.live_section_exposure_detail),
+            )
+            ExposureGroup(chrome, preferred = prefs.doseCriterion)
+          }
+        },
+        FluidColumnSection(key = "percentiles") {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FluidSectionHeader(
+              title = stringResource(R.string.live_section_percentiles),
+              detail = stringResource(R.string.live_section_percentiles_detail, prefs.weighting.shortLabel()),
+            )
+            LivePercentilesSection(engine = engine, isFront = isFront, weighting = prefs.weighting)
+          }
+        },
+        FluidColumnSection(key = "reference") {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FluidSectionHeader(
+              title = stringResource(R.string.live_section_reference),
+              detail = stringResource(R.string.live_section_reference_detail),
+            )
+            LiveReferenceSection(engine = engine, isFront = isFront, prefs = prefs)
+          }
+        },
+      ),
+    )
 
-    item(key = "recent-header") {
-      FluidSectionHeader(title = stringResource(R.string.live_section_recent), detail = timeLabel)
-    }
-    item(key = "recent") {
-      LiveRecentCard(
-        engine = engine,
-        isFront = isFront,
-        prefs = prefs,
-        palette = palette,
-        onOpenHistory = { onOpenTab(SoundsTab.History) },
-      )
-    }
-
-    item(key = "exposure-header") {
-      FluidSectionHeader(
-        title = stringResource(R.string.live_section_exposure),
-        detail = stringResource(R.string.live_section_exposure_detail),
-      )
-    }
-    item(key = "exposure") { ExposureGroup(chrome) }
-
-    item(key = "percentiles-header") {
-      FluidSectionHeader(
-        title = stringResource(R.string.live_section_percentiles),
-        detail = stringResource(R.string.live_section_percentiles_detail, prefs.weighting.shortLabel()),
-      )
-    }
-    item(key = "percentiles") {
-      LivePercentilesSection(engine = engine, isFront = isFront, weighting = prefs.weighting)
-    }
-
-    item(key = "reference-header") {
-      FluidSectionHeader(
-        title = stringResource(R.string.live_section_reference),
-        detail = stringResource(R.string.live_section_reference_detail),
-      )
-    }
-    item(key = "reference") {
-      LiveReferenceSection(engine = engine, isFront = isFront, prefs = prefs)
-    }
     item(key = "footnote") {
       FluidSectionFootnote(stringResource(R.string.live_footnote))
     }
+  }
+
+  if (showInfo) {
+    FluidAlert(
+      onDismissRequest = { showInfo = false },
+      title = stringResource(R.string.live_info_title),
+      message = stringResource(R.string.live_info_message),
+      actions = listOf(
+        FluidAlertAction(stringResource(R.string.action_done), onClick = { showInfo = false }, emphasis = FluidAlertAction.Emphasis.Preferred),
+      ),
+    )
+  }
+}
+
+@Composable
+private fun LiveControlBlock(
+  chrome: LiveChromeState,
+  meter: MeterController,
+  isFront: Boolean,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (chrome.isMeasuring) {
+      FluidButton(
+        text = stringResource(R.string.action_stop_and_save),
+        onClick = meter.stop,
+        style = FluidButtonStyle.Destructive,
+        size = FluidButtonSize.Large,
+        fillWidth = true,
+        haptic = null,
+        leading = { Icon(FluidIcons.Filled.Stop, contentDescription = null) },
+      )
+    } else {
+      val sourceModifier = if (isFront) {
+        Modifier.fluidPermissionSource(
+          meter.micPermission,
+          shape = FluidButtonDefaults.shape(FluidButtonSize.Large),
+        )
+      } else {
+        Modifier
+      }
+      FluidButton(
+        text = stringResource(
+          if (chrome.status == MeterStatus.Idle) R.string.action_start_measuring else R.string.action_new_measurement,
+        ),
+        onClick = meter.start,
+        size = FluidButtonSize.Large,
+        fillWidth = true,
+        modifier = sourceModifier,
+        haptic = null,
+        leading = { Icon(FluidIcons.Mic, contentDescription = null) },
+      )
+    }
+    Text(
+      text = stringResource(
+        if (chrome.isMeasuring) R.string.live_control_caption_measuring else R.string.live_control_caption_idle,
+      ),
+      modifier = Modifier.fillMaxWidth(),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+    )
   }
 }
 
@@ -251,7 +305,80 @@ private fun LiveGaugeCard(
   palette: LevelPalette,
   onWeightingChange: (FrequencyWeighting) -> Unit,
   onTimeWeightingChange: (TimeWeighting) -> Unit,
+  onOpenSpectrum: () -> Unit,
+  onOpenCalibration: () -> Unit,
+  onShowInfo: () -> Unit,
 ) {
+  val fastLabel = stringResource(R.string.label_fast)
+  val slowLabel = stringResource(R.string.label_slow)
+
+  FluidCard(glass = true) {
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      // Isolated 8 Hz ticking scope: tabs and quick actions below never recompose on live ticks.
+      LiveGaugeReadingSection(
+        stateFlow = stateFlow,
+        isFront = isFront,
+        prefs = prefs,
+        palette = palette,
+      )
+
+      FluidGlassTabs(
+        options = FrequencyWeighting.entries,
+        selected = prefs.weighting,
+        onSelect = onWeightingChange,
+        size = FluidGlassTabsSize.Regular,
+        label = { it.unitLabel() },
+      )
+
+      FluidGlassTabs(
+        options = TimeWeighting.entries,
+        selected = prefs.timeWeighting,
+        onSelect = onTimeWeightingChange,
+        size = FluidGlassTabsSize.Compact,
+        label = { if (it == TimeWeighting.Fast) fastLabel else slowLabel },
+      )
+
+      FluidGlassButtonGroup(
+        size = FluidGlassSize.Compact,
+        label = stringResource(R.string.live_quick_actions_label),
+      ) {
+        FluidGlassButtonGroupItem(
+          icon = FluidIcons.GraphicEq,
+          contentDescription = stringResource(R.string.tab_spectrum),
+          reveal = stringResource(R.string.tab_spectrum),
+          onClick = onOpenSpectrum,
+        )
+        FluidGlassButtonGroupSeparator()
+        FluidGlassButtonGroupItem(
+          icon = FluidIcons.Tune,
+          contentDescription = stringResource(R.string.action_calibrate),
+          reveal = stringResource(R.string.action_calibrate),
+          onClick = onOpenCalibration,
+        )
+        FluidGlassButtonGroupSeparator()
+        FluidGlassButtonGroupItem(
+          icon = FluidIcons.Info,
+          contentDescription = stringResource(R.string.action_info),
+          reveal = stringResource(R.string.action_info),
+          onClick = onShowInfo,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun LiveGaugeReadingSection(
+  stateFlow: StateFlow<MeterState>,
+  isFront: Boolean,
+  prefs: MeterPreferences,
+  palette: LevelPalette,
+) {
+  val locale = fluidFormatLocale()
   val state = if (isFront) stateFlow.collectAsStateWithLifecycle().value else stateFlow.value
   val w = prefs.weighting.ordinal
   val t = prefs.timeWeighting.ordinal
@@ -265,30 +392,67 @@ private fun LiveGaugeCard(
     state.isMeasuring -> stringResource(R.string.live_gauge_no_signal)
     else -> stringResource(R.string.live_gauge_tap_start)
   }
+  val cautionLabel = stringResource(R.string.live_gauge_threshold_caution)
+  val dangerLabel = stringResource(R.string.live_gauge_threshold_danger)
+  val thresholds = remember(palette, cautionLabel, dangerLabel) {
+    listOf(
+      FluidGaugeThreshold(CautionDb.toFloat(), label = cautionLabel, color = palette.caution),
+      FluidGaugeThreshold(DangerDb.toFloat(), label = dangerLabel, color = palette.danger),
+    )
+  }
+  // Stable formatter used for BOTH the live reading and the 70/85 threshold legend (never ignores its argument).
+  val valueFormatter = remember(locale) {
+    { v: Float -> if (!v.isFinite()) "—" else formatDb(v.toDouble(), locale = locale) }
+  }
+  // Use NEGATIVE_INFINITY when idle: ProgressBarRangeInfo coerces it cleanly to range.start (no NaN crash),
+  // fluidGaugeReading maps non-finite to fraction 0f, and valueFormatter renders "—"; finite out-of-range
+  // readings stay unclamped so FluidGauge keeps its honest "never lying" numeric readout.
+  val rawGaugeValue = if (now.isFinite()) now.toFloat() else Float.NEGATIVE_INFINITY
 
-  FluidCard(glass = true) {
-    LevelGauge(
-      levelDb = now,
-      maxDb = max,
-      unit = prefs.weighting.unitLabel(),
-      caption = caption,
-      palette = palette,
-    )
-    FluidSegmentedControl(
-      options = FrequencyWeighting.entries,
-      selected = prefs.weighting,
-      onSelect = onWeightingChange,
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Row(
       modifier = Modifier.fillMaxWidth(),
-      label = { it.unitLabel() },
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (state.isMeasuring) {
+        FluidGlassBadge(
+          text = stringResource(R.string.badge_live),
+          color = palette.colorFor(now),
+        )
+      } else {
+        FluidGlassBadge(text = prefs.weighting.unitLabel())
+      }
+      if (!max.isNaN()) {
+        FluidGlassBadge(
+          text = stringResource(R.string.live_max_badge, formatDb(max, locale = locale)),
+          color = palette.colorFor(max),
+        )
+      }
+    }
+
+    FluidGauge(
+      value = { rawGaugeValue },
+      range = 20f..120f,
+      style = FluidGaugeStyle.Arc,
+      label = stringResource(R.string.live_gauge_label, prefs.weighting.unitLabel()),
+      valueText = valueFormatter,
+      minLabel = "20",
+      maxLabel = "120",
+      thresholds = thresholds,
+      color = palette.safe,
+      size = 196.dp,
     )
-    val fastLabel = stringResource(R.string.label_fast)
-    val slowLabel = stringResource(R.string.label_slow)
-    FluidSegmentedControl(
-      options = TimeWeighting.entries,
-      selected = prefs.timeWeighting,
-      onSelect = onTimeWeightingChange,
-      modifier = Modifier.fillMaxWidth(),
-      label = { if (it == TimeWeighting.Fast) fastLabel else slowLabel },
+
+    Text(
+      text = caption,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
     )
   }
 }
@@ -488,21 +652,24 @@ private fun LazyListScope.noticeItem(state: LiveChromeState, meter: MeterControl
 }
 
 @Composable
-private fun ExposureGroup(state: LiveChromeState) {
+private fun ExposureGroup(state: LiveChromeState, preferred: DoseCriterion) {
   val locale = fluidFormatLocale()
   val elapsed = state.traceSeconds.toDouble()
-  val projected = NoiseDose.projected(state.doseNiosh, elapsed)
-  val twa = NoiseDose.timeWeightedAverage(state.doseNiosh, DoseCriterion.Niosh)
+  val primaryDose = if (preferred == DoseCriterion.Niosh) state.doseNiosh else state.doseOsha
+  val projected = NoiseDose.projected(primaryDose, elapsed)
+  val twa = NoiseDose.timeWeightedAverage(primaryDose, preferred)
   FluidListGroup(glass = true) {
     FluidListRow(
       title = stringResource(R.string.live_dose_niosh),
       subtitle = stringResource(R.string.live_dose_niosh_detail),
+      selected = preferred == DoseCriterion.Niosh,
       badge = { FluidStatusBadge(label = formatPercent(state.doseNiosh, locale), tone = doseTone(state.doseNiosh)) },
     )
     FluidListDivider()
     FluidListRow(
       title = stringResource(R.string.live_dose_osha),
       subtitle = stringResource(R.string.live_dose_osha_detail),
+      selected = preferred == DoseCriterion.Osha,
       badge = { FluidStatusBadge(label = formatPercent(state.doseOsha, locale), tone = doseTone(state.doseOsha)) },
     )
     FluidListDivider()

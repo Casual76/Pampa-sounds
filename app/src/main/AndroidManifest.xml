@@ -39,17 +39,6 @@
         android:name=".audio.MeterService"
         android:exported="false"
         android:foregroundServiceType="microphone" />
-
-    <!-- Il CSV di una sessione passa alle altre app (Drive, mail, Fogli) da qui. -->
-    <provider
-        android:name="androidx.core.content.FileProvider"
-        android:authorities="${applicationId}.files"
-        android:exported="false"
-        android:grantUriPermissions="true">
-      <meta-data
-          android:name="android.support.FILE_PROVIDER_PATHS"
-          android:resource="@xml/file_paths" />
-    </provider>
   </application>
 
 </manifest>

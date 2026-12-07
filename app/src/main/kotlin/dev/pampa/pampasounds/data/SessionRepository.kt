@@ -10,16 +10,21 @@ import dev.pampa.pampasounds.dsp.SILENCE_DBFS
 import dev.pampa.pampasounds.dsp.TimeWeighting
 import dev.pampa.pampasounds.dsp.dbToPower
 import dev.pampa.pampasounds.dsp.powerToDb
+import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
-/** Una sessione aperta nel dettaglio: la riga e le statistiche per pesatura. */
+/** Full session detail: entity + per-weighting statistics. */
 data class SessionDetail(
   val session: SessionEntity,
   val stats: Map<FrequencyWeighting, SessionStatsEntity>,
 )
 
-/** Il riassunto di fine misura, come lo consegna il motore. */
+/** Final measurement summary handed over by [dev.pampa.pampasounds.audio.MeterEngine]. */
 class SessionResult(
   val endedAt: Long,
   val offsetDb: Double,
@@ -29,7 +34,21 @@ class SessionResult(
   val bandsDbfs: DoubleArray?,
 )
 
-class SessionRepository(private val dao: SessionDao) {
+/** Recomputes NIOSH and OSHA dose percentages from per-second A-weighted dBFS samples and a new [offsetDb]. */
+internal fun computeRecalibratedDoses(eqADbfs: Iterable<Double>, offsetDb: Double): Pair<Double, Double> {
+  val histogram = LevelHistogram()
+  for (value in eqADbfs) {
+    if (value.isFinite()) histogram.add(value)
+  }
+  val niosh = NoiseDose.percent(histogram, offsetDb, DoseCriterion.Niosh)
+  val osha = NoiseDose.percent(histogram, offsetDb, DoseCriterion.Osha)
+  return niosh to osha
+}
+
+class SessionRepository(
+  private val dao: SessionDao,
+  private val clock: () -> Long = { System.currentTimeMillis() },
+) {
 
   fun observeFinished(): Flow<List<SessionListItem>> = dao.observeFinished()
 
@@ -45,13 +64,52 @@ class SessionRepository(private val dao: SessionDao) {
 
   suspend fun samples(id: Long): List<SampleEntity> = dao.samples(id)
 
-  suspend fun rename(id: Long, name: String?) = dao.rename(id, name?.trim()?.takeIf { it.isNotEmpty() })
+  suspend fun rename(id: Long, name: String?) {
+    dao.rename(id, name?.trim()?.takeIf { it.isNotEmpty() }, clock())
+  }
 
-  suspend fun delete(id: Long) = dao.delete(id)
+  suspend fun updateNotes(id: Long, notes: String?) {
+    dao.updateNotes(id, notes?.trim()?.takeIf { it.isNotEmpty() }, clock())
+  }
 
-  // --- Scrittura, dal motore di misura ---
+  /**
+   * Shifts a saved session's calibration offset to [newOffsetDb] (rounded to 0.1 dB within safe
+   * calibration bounds) and recomputes its NIOSH/OSHA dose from stored per-second A-weighted dBFS
+   * samples so all statistics remain consistent. Clears stale doses when no samples are present.
+   */
+  suspend fun recalibrate(id: Long, newOffsetDb: Double): Boolean {
+    if (!newOffsetDb.isFinite()) return false
+    val clampedOffset = ((newOffsetDb.coerceIn(MIN_OFFSET_DB, MAX_OFFSET_DB)) * 10.0).roundToInt() / 10.0
+    dao.getById(id) ?: return false
+    val samples = dao.samples(id)
+    val (niosh, osha) = if (samples.isNotEmpty()) {
+      withContext(Dispatchers.Default) {
+        computeRecalibratedDoses(samples.map { it.eqA.toDouble() }, clampedOffset)
+      }
+    } else {
+      null to null
+    }
+    dao.recalibrate(id, clampedOffset, niosh, osha, clock())
+    return true
+  }
 
-  suspend fun create(session: SessionEntity) = dao.upsert(session)
+  suspend fun delete(id: Long) = dao.softDelete(id, clock())
+
+  suspend fun deleteMany(ids: Collection<Long>) {
+    if (ids.isEmpty()) return
+    val now = clock()
+    ids.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> dao.softDeleteAll(chunk, now) }
+  }
+
+  // --- Writes from MeterEngine ---
+
+  suspend fun create(session: SessionEntity) {
+    val normalized = session.copy(
+      syncId = session.syncId.ifBlank { UUID.randomUUID().toString() },
+      updatedAt = if (session.updatedAt > 0L) session.updatedAt else session.startedAt,
+    )
+    dao.upsert(normalized)
+  }
 
   suspend fun appendSeconds(sessionId: Long, seconds: List<LevelSecond>) {
     if (seconds.isEmpty()) return
@@ -68,7 +126,9 @@ class SessionRepository(private val dao: SessionDao) {
         peakDbfs = summary.peakDb.orNull(),
         doseNiosh = result.doseNiosh,
         doseOsha = result.doseOsha,
-        bandsDbfs = result.bandsDbfs?.joinToString(",") { "%.2f".format(java.util.Locale.ROOT, it) },
+        bandsDbfs = result.bandsDbfs?.joinToString(",") { "%.2f".format(Locale.ROOT, it) },
+        syncId = session.syncId.ifBlank { UUID.randomUUID().toString() },
+        updatedAt = result.endedAt,
       ),
     )
     dao.upsertStats(
@@ -91,15 +151,14 @@ class SessionRepository(private val dao: SessionDao) {
   }
 
   /**
-   * Chiude le sessioni rimaste aperte da un processo morto a meta' misura (il sistema che uccide
-   * l'app di notte, un riavvio). I secondi scritti ci sono: le statistiche si ricostruiscono da
-   * quelli, a grana di secondo invece che di ottavo, e la misura non va persa.
+   * Recovers sessions left open after a process kill mid-measurement, reconstructing summary stats
+   * and NIOSH/OSHA dose from the persisted per-second samples.
    */
   suspend fun recoverUnfinished() {
     for (session in dao.unfinished()) {
       val samples = dao.samples(session.id)
       if (samples.size < MIN_SECONDS_TO_KEEP) {
-        dao.delete(session.id)
+        dao.hardDelete(session.id)
         continue
       }
       val weightings = FrequencyWeighting.entries
@@ -147,8 +206,11 @@ class SessionRepository(private val dao: SessionDao) {
   }
 
   companion object {
-    /** Sotto i tre secondi una misura e' un tocco per sbaglio, non una misura. */
+    /** Measurements shorter than 3 seconds are discarded as accidental taps. */
     const val MIN_SECONDS_TO_KEEP = 3
+    private const val DELETE_CHUNK_SIZE = 500
+    internal const val MIN_OFFSET_DB = 40.0
+    internal const val MAX_OFFSET_DB = 180.0
   }
 }
 
@@ -171,13 +233,13 @@ private fun LevelSecond.toEntity(sessionId: Long) = SampleEntity(
   peak = peakDb.toFloat(),
 )
 
-/** I livelli di un campione per una pesatura: (Leq, max Fast, min Fast), in dBFS. */
+/** Per-sample levels for [weighting]: (Leq, Fast max, Fast min) in dBFS. */
 fun SampleEntity.levels(weighting: FrequencyWeighting): Triple<Float, Float?, Float?> = when (weighting) {
   FrequencyWeighting.A -> Triple(eqA, maxA, minA)
   FrequencyWeighting.C -> Triple(eqC, maxC, minC)
   FrequencyWeighting.Z -> Triple(eqZ, maxZ, minZ)
 }
 
-/** Lo spettro medio salvato, o null. */
+/** Stored average 1/3-octave spectrum (30 bands, Z, dBFS), or null. */
 fun SessionEntity.bands(): DoubleArray? =
   bandsDbfs?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.toDoubleArray()?.takeIf { it.size == 30 }

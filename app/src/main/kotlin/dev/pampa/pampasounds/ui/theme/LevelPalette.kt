@@ -44,9 +44,9 @@ class LevelPalette(
 }
 
 @Composable
-fun rememberLevelPalette(): LevelPalette {
+fun rememberLevelPalette(darkOverride: Boolean? = null): LevelPalette {
   val scheme = MaterialTheme.colorScheme
-  val dark = GlassDefaults.isDarkSurface()
+  val dark = darkOverride ?: GlassDefaults.isDarkSurface()
   return remember(scheme, dark) {
     val safe = if (dark) Color(0xFF81C784) else Color(0xFF1B5E20)
     // Allineato a Fluid Engine 4.0 (F8.40): #B64000 garantisce contrasto >= 4,5:1 su superfici chiare.

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.pampa.pampasounds.dsp.Calibration
+import dev.pampa.pampasounds.dsp.DoseCriterion
 import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.TimeWeighting
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +33,7 @@ data class MeterPreferences(
   val spectrumMode: SpectrumMode = SpectrumMode.Lines,
   val peakHold: Boolean = true,
   val glassMotionLight: Boolean = false,
+  val doseCriterion: DoseCriterion = DoseCriterion.Niosh,
 )
 
 private val Context.meterDataStore: DataStore<Preferences> by preferencesDataStore(name = "meter")
@@ -46,6 +48,7 @@ class MeterSettings(private val context: Context) {
     val spectrumMode = stringPreferencesKey("spectrum_mode")
     val peakHold = booleanPreferencesKey("peak_hold")
     val glassMotionLight = booleanPreferencesKey("glass_motion_light")
+    val doseCriterion = stringPreferencesKey("dose_criterion")
   }
 
   val preferences: Flow<MeterPreferences> = context.meterDataStore.data.map { p ->
@@ -58,6 +61,7 @@ class MeterSettings(private val context: Context) {
       spectrumMode = enumOr(p[Keys.spectrumMode], defaults.spectrumMode),
       peakHold = p[Keys.peakHold] ?: defaults.peakHold,
       glassMotionLight = p[Keys.glassMotionLight] ?: defaults.glassMotionLight,
+      doseCriterion = if (p[Keys.doseCriterion] == "OSHA") DoseCriterion.Osha else DoseCriterion.Niosh,
     )
   }
 
@@ -71,6 +75,9 @@ class MeterSettings(private val context: Context) {
   suspend fun setSpectrumMode(value: SpectrumMode) = edit { it[Keys.spectrumMode] = value.name }
   suspend fun setPeakHold(value: Boolean) = edit { it[Keys.peakHold] = value }
   suspend fun setGlassMotionLight(value: Boolean) = edit { it[Keys.glassMotionLight] = value }
+  suspend fun setDoseCriterion(value: DoseCriterion) = edit {
+    it[Keys.doseCriterion] = if (value == DoseCriterion.Osha) "OSHA" else "NIOSH"
+  }
 
   private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
     context.meterDataStore.edit { block(it) }

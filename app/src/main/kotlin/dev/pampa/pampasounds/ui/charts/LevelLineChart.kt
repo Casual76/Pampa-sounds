@@ -1,11 +1,15 @@
 package dev.pampa.pampasounds.ui.charts
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -15,10 +19,23 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
+import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.dsp.dbToPower
 import dev.pampa.pampasounds.dsp.powerToDb
 import dev.pampa.pampasounds.ui.theme.CautionDb
@@ -28,6 +45,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Time axis label positioned along 0..1. */
 data class TimeLabel(val fraction: Float, val text: String)
@@ -50,8 +68,8 @@ private class LineChartScratch {
 }
 
 /**
- * Sound level timeline: energetic Leq curve with optional Fast min–max envelope and 70/85 dB thresholds.
- * Uses `graphicsLayer()` and reusable `Path`/bucket buffers to avoid per-frame allocations during live updates.
+ * Sound level timeline: energetic Leq curve with optional Fast min–max envelope, 70/85 dB thresholds,
+ * and optional interactive finger scrubbing ([scrubIndex] + [onScrubIndexChange]).
  */
 @Composable
 fun LevelLineChart(
@@ -62,18 +80,110 @@ fun LevelLineChart(
   min: FloatArray? = null,
   height: Dp = 180.dp,
   timeLabels: List<TimeLabel> = emptyList(),
+  scrubIndex: Int? = null,
+  onScrubIndexChange: ((Int?) -> Unit)? = null,
+  chartDescription: String? = null,
 ) {
   val lineColor = MaterialTheme.colorScheme.primary
   val bandColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
   val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+  val surfaceColor = MaterialTheme.colorScheme.surface
   val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
   val measurer = rememberTextMeasurer()
   val scratch = remember { LineChartScratch() }
+  val haptics = LocalFluidHaptics.current
+  val density = LocalDensity.current
+  val gutterLeftPx = with(density) { 30.dp.toPx() }
+  val latestOnScrub by rememberUpdatedState(onScrubIndexChange)
+  val defaultCd = stringResource(R.string.session_chart_cd)
+  val prevLabel = stringResource(R.string.session_scrub_prev)
+  val nextLabel = stringResource(R.string.session_scrub_next)
+  val clearLabel = stringResource(R.string.session_scrub_clear)
+
+  val scrubModifier = if (onScrubIndexChange != null && eq.size >= 2) {
+    val maxIdx = eq.size - 1
+    Modifier
+      .semantics {
+        contentDescription = chartDescription ?: defaultCd
+        progressBarRangeInfo = ProgressBarRangeInfo((scrubIndex ?: 0).toFloat(), 0f..maxIdx.toFloat(), steps = (maxIdx - 1).coerceAtLeast(0))
+        setProgress { target ->
+          val next = target.roundToInt().coerceIn(0, maxIdx)
+          latestOnScrub?.invoke(next)
+          true
+        }
+        customActions = buildList {
+          add(
+            CustomAccessibilityAction(nextLabel) {
+              val cur = scrubIndex ?: -1
+              latestOnScrub?.invoke((cur + 1).coerceIn(0, maxIdx))
+              true
+            },
+          )
+          add(
+            CustomAccessibilityAction(prevLabel) {
+              val cur = scrubIndex ?: 1
+              latestOnScrub?.invoke((cur - 1).coerceIn(0, maxIdx))
+              true
+            },
+          )
+          if (scrubIndex != null) {
+            add(
+              CustomAccessibilityAction(clearLabel) {
+                latestOnScrub?.invoke(null)
+                true
+              },
+            )
+          }
+        }
+      }
+      .pointerInput(eq.size, gutterLeftPx) {
+        fun indexFor(x: Float): Int {
+          val plotWidth = (size.width - gutterLeftPx).coerceAtLeast(1f)
+          val fraction = ((x - gutterLeftPx) / plotWidth).coerceIn(0f, 1f)
+          return (fraction * (eq.size - 1)).roundToInt().coerceIn(0, eq.size - 1)
+        }
+        var lastIdx = -1
+        detectHorizontalDragGestures(
+          onDragStart = { offset ->
+            val idx = indexFor(offset.x)
+            lastIdx = idx
+            haptics.play(FluidHapticEvent.Tick)
+            latestOnScrub?.invoke(idx)
+          },
+          onHorizontalDrag = { change, _ ->
+            change.consume()
+            val idx = indexFor(change.position.x)
+            if (idx != lastIdx) {
+              lastIdx = idx
+              latestOnScrub?.invoke(idx)
+            }
+          },
+          onDragEnd = { lastIdx = -1 },
+          onDragCancel = { lastIdx = -1 },
+        )
+      }
+      .pointerInput(eq.size, gutterLeftPx) {
+        fun indexFor(x: Float): Int {
+          val plotWidth = (size.width - gutterLeftPx).coerceAtLeast(1f)
+          val fraction = ((x - gutterLeftPx) / plotWidth).coerceIn(0f, 1f)
+          return (fraction * (eq.size - 1)).roundToInt().coerceIn(0, eq.size - 1)
+        }
+        detectTapGestures(
+          onTap = { offset ->
+            haptics.play(FluidHapticEvent.Tick)
+            latestOnScrub?.invoke(indexFor(offset.x))
+          },
+        )
+      }
+  } else {
+    Modifier
+  }
 
   Canvas(
     modifier = modifier
       .fillMaxWidth()
       .height(height)
+      .then(scrubModifier)
       .graphicsLayer(),
   ) {
     val gutterLeft = 30.dp.toPx()
@@ -202,6 +312,26 @@ fun LevelLineChart(
         Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.18f), lineColor.copy(alpha = 0f)), endY = plotHeight),
       )
       drawPath(line, lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+
+    // Interactive scrub indicator: hairline + halo dot seated directly on the plotted bucket curve.
+    if (scrubIndex != null && scrubIndex in eq.indices) {
+      val bucketIdx = ((scrubIndex.toLong() * buckets) / eq.size).toInt().coerceIn(0, buckets - 1)
+      val sx = x(bucketIdx)
+      drawLine(
+        color = lineColor.copy(alpha = 0.7f),
+        start = Offset(sx, 0f),
+        end = Offset(sx, plotHeight),
+        strokeWidth = 1.5.dp.toPx(),
+      )
+      val sv = bEq[bucketIdx].takeUnless { it.isNaN() } ?: eq[scrubIndex]
+      if (!sv.isNaN()) {
+        val sy = y(sv).coerceIn(0f, plotHeight)
+        val dotColor = palette.colorFor(sv.toDouble())
+        drawCircle(color = dotColor.copy(alpha = 0.24f), radius = 8.dp.toPx(), center = Offset(sx, sy))
+        drawCircle(color = surfaceColor, radius = 4.5.dp.toPx(), center = Offset(sx, sy))
+        drawCircle(color = dotColor, radius = 3.2.dp.toPx(), center = Offset(sx, sy))
+      }
     }
 
     for (label in timeLabels) {

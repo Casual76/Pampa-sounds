@@ -81,6 +81,11 @@ class FormatsTest {
 
     assertEquals("Today", formatDayTitle(today, "Today", "Yesterday", today, Locale.US))
     assertEquals("Ieri", formatDayTitle(today.minusDays(1), "Oggi", "Ieri", today, Locale.ITALY))
+
+    val absEn = formatSessionStartAbsolute(todayNoon, Locale.US, ZoneOffset.UTC)
+    val absIt = formatSessionStartAbsolute(todayNoon, Locale.ITALY, ZoneOffset.UTC)
+    assertTrue("Expected year in $absEn", absEn.contains("2026") && absEn.endsWith(", 11:42"))
+    assertTrue("Expected year in $absIt", absIt.contains("2026") && absIt.endsWith(", 11:42"))
   }
 
   @Test

@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,6 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigation
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationState
+import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidLaunchOrigin
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHost
@@ -42,6 +45,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.History
 import dev.antigravity.fluidengine.ui.fluid.icons.Settings
 import dev.antigravity.fluidengine.ui.fluid.icons.Speed
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidChromeController
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidConfirmationState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidNotificationHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidSelectHostState
@@ -66,6 +70,9 @@ import dev.pampa.pampasounds.ui.spectrum.SpectrumScreen
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
+/** Root-hosted full-screen confirmation overlay shared by all tabs and pushed screens. */
+val LocalSoundsConfirmation = staticCompositionLocalOf<FluidConfirmationState?> { null }
+
 enum class SoundsTab(
   val route: String,
   @get:StringRes val labelRes: Int,
@@ -87,7 +94,8 @@ enum class SoundsTab(
  * Root shell on Fluid Engine 4.0 R35:
  * - Adaptive navigation (`FluidAdaptiveNavigation`: bottom glass pill on phones, rail/top pill on tablets)
  * - Kept-alive tabs (`FluidTabPages`: zero tab reconstruction, instant switch synced with glass puck)
- * - Root hosts (`FluidSelectHost`, `FluidSweepHost`, `FluidGlassModalHost`, `FluidNotificationHost`)
+ * - Root hosts (`FluidSelectHost`, `FluidSweepHost`, `FluidGlassModalHost`, `FluidNotificationHost`,
+ *   `FluidFullScreenConfirmation`)
  * - Persistent first-use memory (`EngineFirstUseStore`) powering `rememberFluidPermission` and `FluidWelcomeSheet`
  */
 @Composable
@@ -102,6 +110,7 @@ fun AppRoot(container: AppContainer) {
   val notificationHost = rememberFluidNotificationHostState()
   val selectHost = rememberFluidSelectHostState()
   val sweepController = rememberFluidSweepController()
+  val confirmationState = rememberFluidConfirmationState()
   val fallbackBackdrop = rememberGlassBackdrop()
   val backdrop = chromeController.activeBackdrop.value ?: fallbackBackdrop
 
@@ -119,6 +128,7 @@ fun AppRoot(container: AppContainer) {
     LocalFluidFirstUseMemory provides container.firstUseStore,
     LocalFluidGlassModalHostState provides modalHost,
     LocalFluidNotificationHostState provides notificationHost,
+    LocalSoundsConfirmation provides confirmationState,
   ) {
     val meter = rememberMeterController(container)
     val welcome = rememberFluidWelcomeState(
@@ -204,6 +214,11 @@ fun AppRoot(container: AppContainer) {
             modifier = Modifier.align(Alignment.TopCenter),
           )
           SoundsWelcomeSheet(welcome = welcome, onFinish = welcome::dismiss)
+          FluidFullScreenConfirmation(
+            state = confirmationState,
+            sweepController = sweepController,
+            backdrop = backdrop,
+          )
         }
       }
     }

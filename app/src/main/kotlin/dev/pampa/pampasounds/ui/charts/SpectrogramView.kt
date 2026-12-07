@@ -40,12 +40,14 @@ fun SpectrogramView(
   modifier: Modifier = Modifier,
   height: Dp = 200.dp,
   spanDb: Float = 70f,
+  frozen: Boolean = false,
 ) {
   val columns = history.columns
   val rows = history.rows
   val bitmap = remember(history) { createBitmap(columns, rows) }
   val image = remember(bitmap) { bitmap.asImageBitmap() }
-  val values = remember(history) { FloatArray(columns * rows) }
+  val values = remember(history) { FloatArray(columns * rows) { SpectrogramHistory.SILENT } }
+  val hasSnapshot = remember(history) { BooleanArray(1) }
   val pixels = remember(history) { IntArray(columns * rows) }
   val rowGain = remember(history, weighting) {
     FloatArray(rows) { weighting.gainDb(history.rowFrequencies[it]).toFloat() }
@@ -63,7 +65,10 @@ fun SpectrogramView(
       .graphicsLayer(),
   ) {
     frameCount()
-    history.copyChronological(values)
+    if (!frozen || !hasSnapshot[0]) {
+      history.copyChronological(values)
+      hasSnapshot[0] = true
+    }
     val top = topDb()
     val floor = top - spanDb
     val ramp = palette.spectrogram

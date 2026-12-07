@@ -120,6 +120,16 @@ private fun fullDayTitleFormatter(locale: Locale) = DateTimeFormatter.ofPattern(
 private fun timeFormatter(locale: Locale) = DateTimeFormatter.ofPattern("HH:mm", locale)
 private fun clockFormatter(locale: Locale) = DateTimeFormatter.ofPattern("HH:mm:ss", locale)
 
+/** Always-absolute timestamp ("7 dic 2026, 11:42" / "Dec 7, 2026, 11:42") for shared PDF/image reports. */
+fun formatSessionStartAbsolute(
+  epochMillis: Long,
+  locale: Locale = Locale.getDefault(),
+  zone: ZoneId = ZoneId.systemDefault(),
+): String {
+  val time = Instant.ofEpochMilli(epochMillis).atZone(zone)
+  return "${shortDayFormatter(locale).format(time)}, ${timeFormatter(locale).format(time)}"
+}
+
 /** "oggi, 11:42" (IT) · "today, 11:42" (EN). */
 fun formatSessionStart(
   epochMillis: Long,

@@ -1,8 +1,7 @@
 package dev.pampa.pampasounds.data
 
 import android.content.Context
-import android.net.Uri
-import androidx.core.content.FileProvider
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareFiles
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -12,29 +11,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Una sessione in CSV, pronta da condividere.
- *
- * Punto decimale e virgola come separatore: e' il CSV che ogni foglio di calcolo apre senza
- * chiedere niente (Fogli, Numbers, LibreOffice; Excel italiano lo importa con "Dati > Da testo").
- * I livelli sono gia' calibrati, in dB SPL: chi apre il file non deve sapere cos'e' un dBFS.
+ * Exports a recorded session as a calibrated CSV (1 second per row, decimal point + comma separator
+ * for spreadsheet compatibility across Google Sheets, Numbers, LibreOffice and Excel).
  */
 class CsvExporter(private val context: Context, private val repository: SessionRepository) {
 
-  suspend fun export(session: SessionEntity): Uri = withContext(Dispatchers.IO) {
+  suspend fun exportFile(session: SessionEntity): File = withContext(Dispatchers.IO) {
     val samples = repository.samples(session.id)
     val zone = ZoneId.systemDefault()
-    val clock = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ITALY)
+    val clock = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
     val fileStamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm", Locale.ROOT)
     val offset = session.offsetDb
     fun level(value: Float?) = value?.let { "%.1f".format(Locale.ROOT, it + offset) } ?: ""
 
-    val directory = File(context.cacheDir, "exports").apply { mkdirs() }
-    // Un file solo alla volta: gli export vecchi non servono a nessuno e occupano spazio.
-    directory.listFiles()?.forEach { it.delete() }
     val started = Instant.ofEpochMilli(session.startedAt).atZone(zone)
-    val file = File(directory, "pampa-sounds-${fileStamp.format(started)}.csv")
+    val file = FluidShareFiles.newFile(context, "pampa-sounds-${fileStamp.format(started)}.csv")
     file.bufferedWriter().use { out ->
-      out.appendLine("secondo,ora,LAeq,LCeq,LZeq,LAFmax,LAFmin,LCFmax,LZFmax,LZpeak")
+      out.appendLine("second,time,LAeq,LCeq,LZeq,LAFmax,LAFmin,LCFmax,LZFmax,LZpeak")
       for (sample in samples) {
         val time = started.plusSeconds(sample.second.toLong())
         out.append(sample.second.toString()).append(',')
@@ -50,6 +43,6 @@ class CsvExporter(private val context: Context, private val repository: SessionR
           .appendLine()
       }
     }
-    FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    file
   }
 }

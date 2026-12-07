@@ -1,5 +1,10 @@
 package dev.pampa.pampasounds.ui.spectrum
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,24 +18,42 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
+import dev.antigravity.fluidengine.ui.fluid.FluidColumnSection
+import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassBadge
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassSize
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabsSize
 import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
 import dev.antigravity.fluidengine.ui.fluid.FluidRowValue
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
+import dev.antigravity.fluidengine.ui.fluid.fluidColumns
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidPermissionSource
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.GraphicEq
+import dev.antigravity.fluidengine.ui.fluid.icons.Pause
+import dev.antigravity.fluidengine.ui.fluid.icons.PlayArrow
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
@@ -102,6 +125,7 @@ internal class SpectrumDisplayHolder(
   var linePeak: FloatArray? = null
   var bandPeak: FloatArray? = null
   var latestMarkerHz: Double? = null
+  var lastFrame: SpectrumFrame? = null
 
   private var activeSessionId: Long? = null
   private var cachedWeights: FloatArray? = null
@@ -126,6 +150,7 @@ internal class SpectrumDisplayHolder(
     linePeak = null
     bandPeak = null
     latestMarkerHz = null
+    lastFrame = null
     lastDominantNanos = Long.MIN_VALUE
     revision++
   }
@@ -144,6 +169,7 @@ internal class SpectrumDisplayHolder(
     mode: SpectrumMode,
     forceFacts: Boolean = false,
   ) {
+    lastFrame = frame
     val nextMeta = SpectrumMeta(frame.fftSize, frame.sampleRate, frame.binHz)
     if (meta != nextMeta) meta = nextMeta
 
@@ -198,9 +224,11 @@ internal class SpectrumDisplayHolder(
 }
 
 /**
- * Live frequency spectrum tab: fine FFT curve or IEC 61260 1/3-octave bands, dominant pitch,
- * and 20-second waterfall spectrogram.
+ * Live frequency spectrum tab: R35 `FluidGlassTabs` (Curve / 1/3 octave), `FluidGlassButtonGroup`
+ * (Freeze, Peak Hold, Reset Peaks), `FluidGlassBadge` pitch pill, 20-second waterfall spectrogram,
+ * and adaptive 2-column tablet layout via `fluidColumns`.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SpectrumScreen(container: AppContainer, meter: MeterController) {
   val engine = container.meterEngine
@@ -215,29 +243,35 @@ fun SpectrumScreen(container: AppContainer, meter: MeterController) {
   val prefs by container.meterSettings.preferences.collectAsStateWithLifecycle(initialValue = MeterPreferences())
   val scope = rememberCoroutineScope()
   val palette = rememberLevelPalette()
+  val metrics = rememberFluidScreenMetrics()
+  val columns = metrics.columns(maxColumns = 2)
   val weighting = prefs.weighting
   val offset = chrome.offsetDb.toFloat()
 
+  var frozen by rememberSaveable { mutableStateOf(false) }
   val display = remember { SpectrumDisplayHolder() }
 
-  // Clear stale peaks & scale ceiling whenever a new measurement session begins (even while hidden).
+  // Clear stale peaks & unfreeze whenever a new measurement session begins (even while hidden).
   LaunchedEffect(chrome.sessionId) {
+    frozen = false
     display.syncSession(chrome.sessionId)
   }
 
-  // Reset peak-hold arrays whenever weighting or calibration offset changes.
+  // Reset peak-hold arrays whenever weighting or calibration offset changes, and re-weight the current
+  // (even frozen) frame so the displayed weighting label always matches the drawn curves.
   LaunchedEffect(weighting, offset) {
     display.resetPeaks()
     if (isFront) {
-      engine.spectrum.value?.let { last ->
-        display.ingest(last, weighting, offset, prefs.spectrumMode, forceFacts = true)
+      val frame = if (frozen) display.lastFrame else engine.spectrum.value
+      frame?.let {
+        display.ingest(it, weighting, offset, prefs.spectrumMode, forceFacts = true)
       }
     }
   }
 
-  // Consume 23 Hz spectrum frames ONLY when this tab is visible AND the Activity lifecycle is STARTED.
-  LaunchedEffect(isFront, lifecycleOwner, engine, chrome.sessionId, weighting, offset, prefs.spectrumMode) {
-    if (!isFront) return@LaunchedEffect
+  // Consume 23 Hz spectrum frames ONLY when visible, STARTED, and not frozen.
+  LaunchedEffect(isFront, frozen, lifecycleOwner, engine, chrome.sessionId, weighting, offset, prefs.spectrumMode) {
+    if (!isFront || frozen) return@LaunchedEffect
     display.syncSession(chrome.sessionId)
     lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       engine.spectrum.collect { frame ->
@@ -258,6 +292,8 @@ fun SpectrumScreen(container: AppContainer, meter: MeterController) {
     title = stringResource(R.string.spectrum_title),
     subtitle = dominant?.let { stringResource(R.string.spectrum_subtitle_dominant, formatFrequency(it.frequencyHz, locale)) }
       ?: stringResource(R.string.spectrum_subtitle_idle),
+    contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
+    metrics = metrics,
     ambient = remember { FluidAmbient(tone = FluidHeroTone.PrimaryToSecondary) },
   ) {
     if (meta == null) {
@@ -282,103 +318,172 @@ fun SpectrumScreen(container: AppContainer, meter: MeterController) {
       return@FluidScreen
     }
 
-    item(key = "chart") {
-      val linesLabel = stringResource(R.string.spectrum_mode_lines)
-      val bandsLabel = stringResource(R.string.spectrum_mode_bands)
-      FluidCard(glass = true) {
-        FluidSegmentedControl(
-          options = SpectrumMode.entries,
-          selected = prefs.spectrumMode,
-          onSelect = { scope.launch { container.meterSettings.setSpectrumMode(it) } },
-          modifier = Modifier.fillMaxWidth(),
-          label = { if (it == SpectrumMode.Lines) linesLabel else bandsLabel },
-        )
-        if (prefs.spectrumMode == SpectrumMode.Lines) {
-          SpectrumChart(
-            levels = { display.lineLevels },
-            binHz = meta.binHz,
-            topDb = { display.topDb },
-            peakHold = { if (prefs.peakHold) display.linePeak else null },
-            markerHz = { display.latestMarkerHz },
-            revision = { display.revision },
-          )
-        } else {
-          BandChart(
-            levels = { display.bandLevels },
-            topDb = { display.topDb },
-            peakHold = { if (prefs.peakHold) display.bandPeak else null },
-            revision = { display.revision },
-          )
-        }
-        Text(
-          text = stringResource(
-            if (chrome.isMeasuring) R.string.spectrum_caption_live else R.string.spectrum_caption_last,
-            weighting.unitLabel(),
-          ),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
+    val history = engine.spectrogram
+    fluidColumns(
+      key = "spectrum-dashboard",
+      columns = columns,
+      sections = buildList {
+        add(
+          FluidColumnSection(key = "chart") {
+            val linesLabel = stringResource(R.string.spectrum_mode_lines)
+            val bandsLabel = stringResource(R.string.spectrum_mode_bands)
+            FluidCard(glass = true) {
+              Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  FluidGlassTabs(
+                    options = SpectrumMode.entries,
+                    selected = prefs.spectrumMode,
+                    onSelect = { scope.launch { container.meterSettings.setSpectrumMode(it) } },
+                    size = FluidGlassTabsSize.Compact,
+                    label = { if (it == SpectrumMode.Lines) linesLabel else bandsLabel },
+                  )
+                  val pillText = when {
+                    frozen -> stringResource(R.string.spectrum_frozen_badge)
+                    dominant != null && dominantNote != null -> "${formatFrequency(dominant.frequencyHz, locale)} · ${dominantNote.label(locale)}"
+                    dominant != null -> formatFrequency(dominant.frequencyHz, locale)
+                    else -> null
+                  }
+                  if (pillText != null) {
+                    FluidGlassBadge(
+                      text = pillText,
+                      color = if (frozen) palette.caution else MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                  }
+                }
 
-    item(key = "facts") {
-      FluidListGroup(glass = true) {
-        FluidListRow(
-          title = stringResource(R.string.spectrum_dominant_title),
-          subtitle = stringResource(R.string.spectrum_dominant_subtitle),
-          badge = { FluidRowValue(dominant?.let { formatFrequency(it.frequencyHz, locale) } ?: "—") },
-        )
-        FluidListDivider()
-        FluidListRow(
-          title = stringResource(R.string.spectrum_note_title),
-          subtitle = stringResource(R.string.spectrum_note_subtitle),
-          badge = { FluidRowValue(dominantNote?.label(locale) ?: "—") },
-        )
-        FluidListDivider()
-        FluidListRow(
-          title = stringResource(R.string.spectrum_peak_level_title),
-          subtitle = stringResource(R.string.spectrum_peak_level_subtitle, weighting.unitLabel()),
-          badge = {
-            val level = dominant?.let { it.levelDb + weighting.gainDb(it.frequencyHz) + offset }
-            FluidRowValue(formatDb(level, locale = locale))
+                if (prefs.spectrumMode == SpectrumMode.Lines) {
+                  SpectrumChart(
+                    levels = { display.lineLevels },
+                    binHz = meta.binHz,
+                    topDb = { display.topDb },
+                    peakHold = { if (prefs.peakHold) display.linePeak else null },
+                    markerHz = { display.latestMarkerHz },
+                    revision = { display.revision },
+                  )
+                } else {
+                  BandChart(
+                    levels = { display.bandLevels },
+                    topDb = { display.topDb },
+                    peakHold = { if (prefs.peakHold) display.bandPeak else null },
+                    revision = { display.revision },
+                  )
+                }
+
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = stringResource(
+                      if (chrome.isMeasuring && !frozen) R.string.spectrum_caption_live else R.string.spectrum_caption_last,
+                      weighting.unitLabel(),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                  )
+                  FluidGlassButtonGroup(
+                    size = FluidGlassSize.Compact,
+                    label = stringResource(R.string.spectrum_controls_label),
+                  ) {
+                    FluidGlassButtonGroupItem(
+                      icon = if (frozen) FluidIcons.PlayArrow else FluidIcons.Pause,
+                      contentDescription = stringResource(if (frozen) R.string.spectrum_resume else R.string.spectrum_freeze),
+                      selected = frozen,
+                      reveal = stringResource(if (frozen) R.string.spectrum_resume else R.string.spectrum_freeze),
+                      onClick = { frozen = !frozen },
+                    )
+                    FluidGlassButtonGroupSeparator()
+                    FluidGlassButtonGroupItem(
+                      icon = FluidIcons.GraphicEq,
+                      contentDescription = stringResource(R.string.spectrum_peak_hold_title),
+                      selected = prefs.peakHold,
+                      onClick = { scope.launch { container.meterSettings.setPeakHold(!prefs.peakHold) } },
+                    )
+                    FluidGlassButtonGroupSeparator()
+                    FluidGlassButtonGroupItem(
+                      icon = FluidIcons.Refresh,
+                      contentDescription = stringResource(R.string.spectrum_reset_peaks),
+                      onClick = { display.resetPeaks() },
+                    )
+                  }
+                }
+              }
+            }
           },
         )
-        FluidListDivider()
-        FluidToggleRow(
-          title = stringResource(R.string.spectrum_peak_hold_title),
-          subtitle = stringResource(R.string.spectrum_peak_hold_subtitle),
-          checked = prefs.peakHold,
-          onCheckedChange = { scope.launch { container.meterSettings.setPeakHold(it) } },
-        )
-      }
-    }
 
-    val history = engine.spectrogram
-    if (history != null) {
-      item(key = "spectrogram-header") {
-        FluidSectionHeader(
-          title = stringResource(R.string.spectrum_section_spectrogram),
-          detail = stringResource(R.string.spectrum_section_spectrogram_detail),
-        )
-      }
-      item(key = "spectrogram") {
-        FluidCard(glass = true) {
-          SpectrogramView(
-            history = history,
-            frameCount = { display.revision },
-            weighting = weighting,
-            offsetDb = chrome.offsetDb,
-            topDb = { display.topDb },
-            palette = palette,
-          )
-          Text(
-            text = stringResource(R.string.spectrum_spectrogram_caption),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (history != null) {
+          add(
+            FluidColumnSection(key = "spectrogram") {
+              Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FluidSectionHeader(
+                  title = stringResource(R.string.spectrum_section_spectrogram),
+                  detail = stringResource(R.string.spectrum_section_spectrogram_detail),
+                )
+                FluidCard(glass = true) {
+                  SpectrogramView(
+                    history = history,
+                    frameCount = { display.revision },
+                    weighting = weighting,
+                    offsetDb = chrome.offsetDb,
+                    topDb = { display.topDb },
+                    palette = palette,
+                    frozen = frozen,
+                  )
+                  Text(
+                    text = stringResource(R.string.spectrum_spectrogram_caption),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            },
           )
         }
-      }
-    }
+
+        add(
+          FluidColumnSection(key = "facts") {
+            FluidListGroup(glass = true) {
+              FluidListRow(
+                title = stringResource(R.string.spectrum_dominant_title),
+                subtitle = stringResource(R.string.spectrum_dominant_subtitle),
+                badge = { FluidRowValue(dominant?.let { formatFrequency(it.frequencyHz, locale) } ?: "—") },
+              )
+              FluidListDivider()
+              FluidListRow(
+                title = stringResource(R.string.spectrum_note_title),
+                subtitle = stringResource(R.string.spectrum_note_subtitle),
+                badge = { FluidRowValue(dominantNote?.label(locale) ?: "—") },
+              )
+              FluidListDivider()
+              FluidListRow(
+                title = stringResource(R.string.spectrum_peak_level_title),
+                subtitle = stringResource(R.string.spectrum_peak_level_subtitle, weighting.unitLabel()),
+                badge = {
+                  val level = dominant?.let { it.levelDb + weighting.gainDb(it.frequencyHz) + offset }
+                  FluidRowValue(formatDb(level, locale = locale))
+                },
+              )
+              FluidListDivider()
+              FluidToggleRow(
+                title = stringResource(R.string.spectrum_peak_hold_title),
+                subtitle = stringResource(R.string.spectrum_peak_hold_subtitle),
+                checked = prefs.peakHold,
+                onCheckedChange = { scope.launch { container.meterSettings.setPeakHold(it) } },
+              )
+            }
+          },
+        )
+      },
+    )
+
     item(key = "footnote") {
       FluidSectionFootnote(
         stringResource(

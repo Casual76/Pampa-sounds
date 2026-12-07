@@ -1,45 +1,63 @@
 package dev.pampa.pampasounds.ui.session
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassBadge
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassSize
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabsSize
 import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
 import dev.antigravity.fluidengine.ui.fluid.FluidLoadingBlock
-import dev.antigravity.fluidengine.ui.fluid.FluidMenuOpensOn
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 import dev.antigravity.fluidengine.ui.fluid.FluidPromptAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidPromptValidation
 import dev.antigravity.fluidengine.ui.fluid.FluidRowValue
+import dev.antigravity.fluidengine.ui.fluid.FluidRulerDial
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
+import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidNotificationHostState
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
+import dev.antigravity.fluidengine.ui.fluid.icons.Description
 import dev.antigravity.fluidengine.ui.fluid.icons.Edit
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.IosShare
 import dev.antigravity.fluidengine.ui.fluid.icons.MoreHoriz
+import dev.antigravity.fluidengine.ui.fluid.icons.Tune
+import dev.antigravity.fluidengine.ui.fluid.output.FluidOutputTooLargeException
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareSheet
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -51,14 +69,18 @@ import dev.pampa.pampasounds.AppContainer
 import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.data.SampleEntity
 import dev.pampa.pampasounds.data.SessionDetail
+import dev.pampa.pampasounds.data.SessionRepository
 import dev.pampa.pampasounds.data.bands
 import dev.pampa.pampasounds.data.levels
+import dev.pampa.pampasounds.dsp.Calibration
 import dev.pampa.pampasounds.dsp.CaptureSource
 import dev.pampa.pampasounds.dsp.DoseCriterion
 import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.NoiseDose
 import dev.pampa.pampasounds.dsp.ThirdOctave
 import dev.pampa.pampasounds.dsp.dbfsToSpl
+import dev.pampa.pampasounds.settings.MeterPreferences
+import dev.pampa.pampasounds.ui.LocalSoundsConfirmation
 import dev.pampa.pampasounds.ui.charts.BandChart
 import dev.pampa.pampasounds.ui.charts.LevelLineChart
 import dev.pampa.pampasounds.ui.charts.TimeLabel
@@ -75,9 +97,19 @@ import dev.pampa.pampasounds.ui.format.labelRes
 import dev.pampa.pampasounds.ui.format.unitLabel
 import dev.pampa.pampasounds.ui.theme.LevelPalette
 import dev.pampa.pampasounds.ui.theme.rememberLevelPalette
+import java.io.IOException
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-/** Saved session detail: timeline chart, stats, NIOSH/OSHA exposure, average spectrum and export. */
+/**
+ * Saved session detail on Fluid Engine 4.0 R35:
+ * - Declared `toolbar { }` with Export & More menu
+ * - `FluidGlassTabs` for A/C/Z weighting
+ * - Interactive finger scrubbing on the timeline chart with exact second readout
+ * - Session notes editor (`FluidTextField`)
+ * - Session recalibration (`FluidRulerDial` ±30 dB delta, live Leq preview, recomputed NIOSH/OSHA dose + `FluidFullScreenConfirmation`)
+ * - Multi-format Export Sheet (PDF Report + Image Card + CSV) feeding `FluidShareSheet`
+ */
 @Composable
 fun SessionScreen(
   container: AppContainer,
@@ -86,74 +118,68 @@ fun SessionScreen(
 ) {
   val detail by remember(sessionId) { container.sessions.observeDetail(sessionId) }
     .collectAsStateWithLifecycle(initialValue = null)
+  val prefs by container.meterSettings.preferences.collectAsStateWithLifecycle(initialValue = MeterPreferences())
   val samples by produceState<List<SampleEntity>?>(initialValue = null, sessionId) {
     value = container.sessions.samples(sessionId)
   }
   val palette = rememberLevelPalette()
   val locale = fluidFormatLocale()
-  val context = LocalContext.current
   val notifications = LocalFluidNotificationHostState.current
+  val confirmation = LocalSoundsConfirmation.current
   val scope = rememberCoroutineScope()
+
   var weighting by rememberSaveable { mutableStateOf(FrequencyWeighting.A) }
-  var renaming by remember { mutableStateOf(false) }
-  var confirmDelete by remember { mutableStateOf(false) }
+  var renaming by rememberSaveable { mutableStateOf(false) }
+  var editingNotes by rememberSaveable { mutableStateOf(false) }
+  var recalibrating by rememberSaveable { mutableStateOf(false) }
+  var showExportSheet by rememberSaveable { mutableStateOf(false) }
+  var confirmDelete by rememberSaveable { mutableStateOf(false) }
+  var shareItem by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf(null) }
 
   val current = detail
   val formattedStart = current?.session?.let { formatSessionStart(it.startedAt) }
   val title = current?.session?.name ?: formattedStart ?: stringResource(R.string.session_default_title)
-  val exportSubject = stringResource(R.string.session_export_subject, title)
-  val exportChooser = stringResource(R.string.session_export_chooser)
   val exportFailedTitle = stringResource(R.string.session_export_failed_title)
+  val exportFailedMemory = stringResource(R.string.session_export_failed_memory)
+  val exportFailedIo = stringResource(R.string.session_export_failed_io)
   val exportFailedUnknown = stringResource(R.string.session_export_failed_unknown)
-  val exportCsvLabel = stringResource(R.string.action_export_csv)
+  val shareLabel = stringResource(R.string.action_share)
   val renameLabel = stringResource(R.string.action_rename)
+  val notesLabel = stringResource(R.string.session_section_notes)
+  val recalibrateLabel = stringResource(R.string.session_recalibrate_action)
   val deleteLabel = stringResource(R.string.action_delete)
   val moreLabel = stringResource(R.string.action_more)
-
-  fun export() {
-    val session = current?.session ?: return
-    scope.launch {
-      runCatching { container.csvExporter.export(session) }
-        .onSuccess { uri ->
-          val send = Intent(Intent.ACTION_SEND)
-            .setType("text/csv")
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, exportSubject)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          context.startActivity(Intent.createChooser(send, exportChooser))
-        }
-        .onFailure {
-          notifications?.show(
-            FluidNotification(
-              id = "export-failed",
-              title = exportFailedTitle,
-              message = it.message ?: exportFailedUnknown,
-              tone = FluidNotificationTone.Error,
-            ),
-          )
-        }
-    }
-  }
+  val recalibratedDoneLabel = stringResource(R.string.session_recalibrated_done)
 
   FluidScreen(
     title = title,
     subtitle = current?.session?.let { "$formattedStart · ${formatDuration(it.durationSeconds.toLong(), locale)}" },
     onBack = onBack,
     ambient = remember { FluidAmbient(tone = FluidHeroTone.SecondaryToTertiary) },
-    actions = {
-      FluidBarAction(icon = FluidIcons.IosShare, contentDescription = exportCsvLabel, onClick = ::export, enabled = current != null)
-      FluidBarAction(
-        icon = FluidIcons.MoreHoriz,
-        contentDescription = moreLabel,
-        onClick = {},
+    toolbar = {
+      button(
+        id = "share",
+        icon = FluidIcons.IosShare,
+        label = shareLabel,
         enabled = current != null,
-        opensOn = FluidMenuOpensOn.Tap,
-        actions = {
-          listOf(
-            FluidContextAction(renameLabel, FluidIcons.Edit) { renaming = true },
-            FluidContextAction(exportCsvLabel, FluidIcons.IosShare) { export() },
-            FluidContextAction(deleteLabel, FluidIcons.Delete, destructive = true) { confirmDelete = true },
-          )
+        onClick = { showExportSheet = true },
+      )
+      action(
+        id = "more",
+        icon = FluidIcons.MoreHoriz,
+        label = moreLabel,
+        menu = {
+          if (current == null) {
+            emptyList()
+          } else {
+            listOf(
+              FluidContextAction(renameLabel, FluidIcons.Edit) { renaming = true },
+              FluidContextAction(notesLabel, FluidIcons.Description) { editingNotes = true },
+              FluidContextAction(recalibrateLabel, FluidIcons.Tune) { recalibrating = true },
+              FluidContextAction(shareLabel, FluidIcons.IosShare) { showExportSheet = true },
+              FluidContextAction(deleteLabel, FluidIcons.Delete, destructive = true) { confirmDelete = true },
+            )
+          }
         },
       )
     },
@@ -165,11 +191,11 @@ fun SessionScreen(
     val offset = current.session.offsetDb
 
     item(key = "weighting") {
-      FluidSegmentedControl(
+      FluidGlassTabs(
         options = FrequencyWeighting.entries,
         selected = weighting,
         onSelect = { weighting = it },
-        modifier = Modifier.fillMaxWidth(),
+        size = FluidGlassTabsSize.Regular,
         label = { it.unitLabel() },
       )
     }
@@ -212,7 +238,7 @@ fun SessionScreen(
         detail = stringResource(R.string.session_section_exposure_detail),
       )
     }
-    item(key = "dose") { DoseGroup(current) }
+    item(key = "dose") { DoseGroup(current, preferred = prefs.doseCriterion) }
 
     current.session.bands()?.let { bands ->
       item(key = "bands-header") {
@@ -228,6 +254,18 @@ fun SessionScreen(
           }
           BandChart(levels = levels, topDb = spectrumTop(levels.maxOrNull() ?: 60f))
         }
+      }
+    }
+
+    item(key = "notes-header") { FluidSectionHeader(title = stringResource(R.string.session_section_notes)) }
+    item(key = "notes") {
+      val notesText = current.session.notes
+      FluidListGroup(glass = true) {
+        FluidListRow(
+          title = if (notesText.isNullOrBlank()) stringResource(R.string.session_notes_add) else notesText,
+          subtitle = if (notesText.isNullOrBlank()) stringResource(R.string.session_notes_empty) else "",
+          onClick = { editingNotes = true },
+        )
       }
     }
 
@@ -258,11 +296,11 @@ fun SessionScreen(
           formatSampleRateKhz(session.sampleRate, locale),
         )
         FluidListDivider()
-        ValueRow(
-          stringResource(R.string.session_detail_calibration),
-          stringResource(R.string.session_detail_calibration_subtitle),
-          null,
-          "${formatDb(session.offsetDb, locale = locale)} dB",
+        FluidListRow(
+          title = stringResource(R.string.session_detail_calibration),
+          subtitle = stringResource(R.string.session_detail_calibration_subtitle),
+          badge = { FluidRowValue("${formatDb(session.offsetDb, locale = locale)} dB") },
+          onClick = { recalibrating = true },
         )
       }
     }
@@ -286,6 +324,76 @@ fun SessionScreen(
     )
   }
 
+  if (editingNotes && current != null) {
+    NotesDialog(
+      initialNotes = current.session.notes.orEmpty(),
+      onDismiss = { editingNotes = false },
+      onSave = { updated ->
+        editingNotes = false
+        scope.launch { container.sessions.updateNotes(sessionId, updated) }
+      },
+    )
+  }
+
+  if (recalibrating && current != null) {
+    val currentLeqDbfs = current.stats[weighting]?.leq
+    RecalibrateDialog(
+      currentOffsetDb = current.session.offsetDb,
+      currentLeqDbfs = currentLeqDbfs,
+      unit = weighting.unitLabel(),
+      onDismiss = { recalibrating = false },
+      onConfirm = { newOffset ->
+        recalibrating = false
+        scope.launch {
+          if (container.sessions.recalibrate(sessionId, newOffset)) {
+            confirmation?.show(
+              title = recalibratedDoneLabel,
+              subtitle = "${formatDb(newOffset, locale = locale)} dB",
+              preset = FluidConfirmationPreset.Saved,
+              sweepOrigin = null,
+            )
+          }
+        }
+      },
+    )
+  }
+
+  if (current != null) {
+    SessionExportSheet(
+      visible = showExportSheet,
+      container = container,
+      detail = current,
+      samples = samples.orEmpty(),
+      weighting = weighting,
+      criterion = prefs.doseCriterion,
+      palette = palette,
+      onDismiss = { showExportSheet = false },
+      onShareReady = { item -> shareItem = item },
+      onError = { err ->
+        val friendlyMessage = when (err) {
+          is FluidOutputTooLargeException -> exportFailedMemory
+          is IOException -> exportFailedIo
+          else -> exportFailedUnknown
+        }
+        scope.launch {
+          notifications?.show(
+            FluidNotification(
+              id = "export-failed",
+              title = exportFailedTitle,
+              message = friendlyMessage,
+              tone = FluidNotificationTone.Error,
+            ),
+          )
+        }
+      },
+    )
+  }
+
+  FluidShareSheet(
+    item = shareItem,
+    onDismissRequest = { shareItem = null },
+  )
+
   if (confirmDelete) {
     DeleteSessionAlert(
       message = stringResource(R.string.delete_session_message_generic),
@@ -300,6 +408,97 @@ fun SessionScreen(
 }
 
 @Composable
+private fun NotesDialog(
+  initialNotes: String,
+  onDismiss: () -> Unit,
+  onSave: (String) -> Unit,
+) {
+  var text by rememberSaveable(initialNotes) { mutableStateOf(initialNotes) }
+  FluidAlert(
+    onDismissRequest = onDismiss,
+    title = stringResource(R.string.session_section_notes),
+    actions = listOf(
+      FluidAlertAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+      FluidAlertAction(stringResource(R.string.action_save), onClick = { onSave(text) }, emphasis = FluidAlertAction.Emphasis.Preferred),
+    ),
+  ) {
+    FluidTextField(
+      value = text,
+      onValueChange = { text = it },
+      placeholder = stringResource(R.string.session_notes_placeholder),
+      singleLine = false,
+      minLines = 3,
+      maxLines = 6,
+      modifier = Modifier.fillMaxWidth(),
+    )
+  }
+}
+
+@Composable
+private fun RecalibrateDialog(
+  currentOffsetDb: Double,
+  currentLeqDbfs: Double?,
+  unit: String,
+  onDismiss: () -> Unit,
+  onConfirm: (Double) -> Unit,
+) {
+  val locale = fluidFormatLocale()
+  val trimRange = Calibration.TRIM_RANGE_DB.toFloat()
+  var deltaDb by rememberSaveable { mutableFloatStateOf(0f) }
+  val candidateOffset = (((currentOffsetDb + deltaDb.toDouble()).coerceIn(
+    SessionRepository.MIN_OFFSET_DB,
+    SessionRepository.MAX_OFFSET_DB,
+  )) * 10.0).roundToInt() / 10.0
+  val previewLeq = currentLeqDbfs?.let { dbfsToSpl(it, candidateOffset) }
+
+  FluidAlert(
+    onDismissRequest = onDismiss,
+    title = stringResource(R.string.session_recalibrate_title),
+    message = stringResource(R.string.session_recalibrate_subtitle),
+    actions = listOf(
+      FluidAlertAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+      FluidAlertAction(
+        stringResource(R.string.action_save),
+        onClick = { onConfirm(candidateOffset) },
+        emphasis = FluidAlertAction.Emphasis.Preferred,
+        enabled = deltaDb != 0f,
+      ),
+    ),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      FluidRulerDial(
+        value = { deltaDb },
+        onValueChange = { deltaDb = (it * 10f).roundToInt() / 10f },
+        valueRange = -trimRange..trimRange,
+        step = 0.1f,
+        majorEvery = 10,
+        neutralValue = 0f,
+        valueText = { v -> "${if (v > 0f) "+" else ""}${formatDb(v.toDouble(), locale = locale)} dB" },
+        contentDescription = stringResource(R.string.session_recalibrate_title),
+        modifier = Modifier.fillMaxWidth(),
+      )
+      if (previewLeq != null && !previewLeq.isNaN()) {
+        Text(
+          text = stringResource(
+            R.string.session_recalibrate_preview,
+            formatDb(previewLeq, locale = locale),
+            unit,
+            formatDb(candidateOffset, locale = locale),
+          ),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun SessionChart(
   rows: List<SampleEntity>,
   weighting: FrequencyWeighting,
@@ -307,6 +506,7 @@ private fun SessionChart(
   startedAt: Long,
   palette: LevelPalette,
 ) {
+  val locale = fluidFormatLocale()
   val series = remember(rows, weighting, offset) {
     val eq = FloatArray(rows.size)
     val max = FloatArray(rows.size)
@@ -319,20 +519,83 @@ private fun SessionChart(
     }
     Triple(eq, max, min)
   }
+  var scrubIndex by remember(rows, weighting) { mutableStateOf<Int?>(null) }
   val last = rows.last().second
-  val locale = fluidFormatLocale()
-  LevelLineChart(
-    eq = series.first,
-    max = series.second,
-    min = series.third,
-    palette = palette,
-    height = 200.dp,
-    timeLabels = listOf(
-      TimeLabel(0f, formatHourMinute(startedAt, locale)),
-      TimeLabel(0.5f, formatHourMinute(startedAt + last * 500L, locale)),
-      TimeLabel(1f, formatHourMinute(startedAt + last * 1000L, locale)),
-    ),
-  )
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val idx = scrubIndex
+    val chartCd = if (idx != null && idx in rows.indices) {
+      val sample = rows[idx]
+      val sampleTime = formatClock(startedAt + sample.second * 1000L, locale)
+      val eqVal = series.first[idx].toDouble()
+      stringResource(R.string.session_chart_scrub_cd, sampleTime, formatDb(eqVal, locale = locale), weighting.unitLabel())
+    } else {
+      stringResource(R.string.session_chart_cd)
+    }
+
+    if (idx != null && idx in rows.indices) {
+      val sample = rows[idx]
+      val sampleTime = formatClock(startedAt + sample.second * 1000L, locale)
+      val eqVal = series.first[idx].toDouble()
+      val minVal = series.third[idx].toDouble()
+      val maxVal = series.second[idx].toDouble()
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        FlowRow(
+          modifier = Modifier.weight(1f),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          FluidGlassBadge(
+            text = stringResource(R.string.session_scrub_readout, sampleTime, formatDb(eqVal, locale = locale), weighting.unitLabel()),
+            color = palette.colorFor(eqVal),
+          )
+          if (!minVal.isNaN() && !maxVal.isNaN()) {
+            Text(
+              text = stringResource(R.string.session_scrub_minmax, formatDb(minVal, locale = locale), formatDb(maxVal, locale = locale)),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.align(Alignment.CenterVertically),
+            )
+          }
+        }
+        FluidGlassIconButton(
+          onClick = { scrubIndex = null },
+          size = FluidGlassSize.Compact,
+        ) {
+          Icon(
+            imageVector = FluidIcons.Close,
+            contentDescription = stringResource(R.string.session_scrub_clear),
+          )
+        }
+      }
+    } else {
+      Text(
+        text = stringResource(R.string.session_scrub_hint),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+
+    LevelLineChart(
+      eq = series.first,
+      max = series.second,
+      min = series.third,
+      palette = palette,
+      height = 200.dp,
+      timeLabels = listOf(
+        TimeLabel(0f, formatHourMinute(startedAt, locale)),
+        TimeLabel(0.5f, formatHourMinute(startedAt + last * 500L, locale)),
+        TimeLabel(1f, formatHourMinute(startedAt + last * 1000L, locale)),
+      ),
+      scrubIndex = scrubIndex,
+      onScrubIndexChange = { scrubIndex = it },
+      chartDescription = chartCd,
+    )
+  }
 }
 
 @Composable
@@ -383,34 +646,41 @@ private fun StatTiles(detail: SessionDetail, weighting: FrequencyWeighting, offs
 }
 
 @Composable
-private fun DoseGroup(detail: SessionDetail) {
+private fun DoseGroup(detail: SessionDetail, preferred: DoseCriterion) {
   val locale = fluidFormatLocale()
   val niosh = detail.session.doseNiosh ?: 0.0
   val osha = detail.session.doseOsha ?: 0.0
   val duration = detail.session.durationSeconds
+  val primaryDose = if (preferred == DoseCriterion.Niosh) niosh else osha
   FluidListGroup(glass = true) {
     FluidListRow(
       title = stringResource(R.string.live_dose_niosh),
       subtitle = stringResource(R.string.session_dose_niosh_detail),
+      selected = preferred == DoseCriterion.Niosh,
       badge = { FluidStatusBadge(label = formatPercent(niosh, locale), tone = doseTone(niosh)) },
     )
     FluidListDivider()
     FluidListRow(
       title = stringResource(R.string.live_dose_osha),
       subtitle = stringResource(R.string.session_dose_osha_detail),
+      selected = preferred == DoseCriterion.Osha,
       badge = { FluidStatusBadge(label = formatPercent(osha, locale), tone = doseTone(osha)) },
     )
     FluidListDivider()
     FluidListRow(
       title = stringResource(R.string.session_twa_title),
       subtitle = stringResource(R.string.session_twa_detail),
-      badge = { FluidRowValue(NoiseDose.timeWeightedAverage(niosh, DoseCriterion.Niosh)?.let { "${formatDb(it, locale = locale)} dB(A)" } ?: "—") },
+      badge = {
+        FluidRowValue(
+          NoiseDose.timeWeightedAverage(primaryDose, preferred)?.let { "${formatDb(it, locale = locale)} dB(A)" } ?: "—",
+        )
+      },
     )
     FluidListDivider()
     FluidListRow(
       title = stringResource(R.string.session_projected_title),
       subtitle = stringResource(R.string.session_projected_detail),
-      badge = { FluidRowValue(if (duration < 60) "—" else formatPercent(NoiseDose.projected(niosh, duration), locale)) },
+      badge = { FluidRowValue(if (duration < 60) "—" else formatPercent(NoiseDose.projected(primaryDose, duration), locale)) },
     )
   }
 }

@@ -6,18 +6,30 @@ import dev.antigravity.fluidengine.foundation.AppUpdater
 import dev.antigravity.fluidengine.storage.EngineFirstUseStore
 import dev.antigravity.fluidengine.storage.EngineSettingsStore
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareFiles
 import dev.pampa.pampasounds.audio.MeterEngine
 import dev.pampa.pampasounds.data.CsvExporter
 import dev.pampa.pampasounds.data.SessionRepository
 import dev.pampa.pampasounds.data.SoundsDatabase
 import dev.pampa.pampasounds.settings.MeterSettings
 import dev.pampa.pampasounds.update.soundsUpdater
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class PampaSoundsApp : Application() {
   val container: AppContainer by lazy { AppContainer(this) }
+
+  override fun onCreate() {
+    super.onCreate()
+    // Clean stale exported share files (>24h) and orphaned legacy cache/exports/ folder off the main thread.
+    container.appScope.launch(Dispatchers.IO) {
+      FluidShareFiles.clean(this@PampaSoundsApp)
+      File(cacheDir, "exports").takeIf { it.exists() }?.deleteRecursively()
+    }
+  }
 }
 
 /**

@@ -1,35 +1,60 @@
 package dev.pampa.pampasounds.ui.history
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
+import dev.antigravity.fluidengine.ui.fluid.FluidExpandableSearch
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabsSize
 import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
+import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
+import dev.antigravity.fluidengine.ui.fluid.FluidListDetailSizes
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchCategory
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchResultItem
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
+import dev.antigravity.fluidengine.ui.fluid.FluidSelect
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMark
+import dev.antigravity.fluidengine.ui.fluid.FluidSwipeAction
+import dev.antigravity.fluidengine.ui.fluid.asContextAction
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPermissionSource
+import dev.antigravity.fluidengine.ui.fluid.fluidSwipeActions
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.GraphicEq
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidSelectionState
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidSwipeState
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidButtonRole
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidSelectionLabels
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
+import dev.antigravity.fluidengine.ui.fluid.toolbar.selectButton
+import dev.antigravity.fluidengine.ui.fluid.toolbar.selection
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
@@ -38,6 +63,7 @@ import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.pampa.pampasounds.AppContainer
 import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.data.SessionListItem
+import dev.pampa.pampasounds.dsp.DoseCriterion
 import dev.pampa.pampasounds.dsp.dbfsToSpl
 import dev.pampa.pampasounds.settings.MeterPreferences
 import dev.pampa.pampasounds.ui.MeterController
@@ -51,6 +77,7 @@ import dev.pampa.pampasounds.ui.format.formatHourMinute
 import dev.pampa.pampasounds.ui.format.formatPercent
 import dev.pampa.pampasounds.ui.format.formatSessionStart
 import dev.pampa.pampasounds.ui.format.unitLabel
+import dev.pampa.pampasounds.ui.session.SessionScreen
 import dev.pampa.pampasounds.ui.theme.rememberLevelPalette
 import java.time.Instant
 import java.time.LocalDate
@@ -77,16 +104,94 @@ private data class HistoryMeterSlice(
   val traceSeconds: Int = 0,
 )
 
-/** History tab: active/last trace and saved measurement sessions grouped by day. */
+/**
+ * History tab on Fluid Engine 4.0 R35:
+ * - Adaptive list-detail (`FluidListDetailScaffold`: full list on phones, side-by-side list + detail on wide tablets)
+ * - `FluidGlassTabs` for live trace range
+ * - `FluidExpandableSearch` with animated category filter chips + GOOEY `FluidSelect` sort order
+ * - Declared multi-select `toolbar { selection(...) }` with `FluidCheckbox` and bulk delete
+ * - `fluidSwipeActions` mirrored into long-press `contextActions` via `asContextAction()`
+ */
 @Composable
 fun HistoryScreen(
   container: AppContainer,
   meter: MeterController,
   onOpenSession: (Long) -> Unit,
 ) {
+  var selectedDetailId by rememberSaveable { mutableStateOf<Long?>(null) }
+  val ambient = remember { FluidAmbient(tone = FluidHeroTone.SecondaryToTertiary) }
+  val sizes = remember { FluidListDetailSizes(listMin = 340.dp, listMax = 460.dp, detailMin = 440.dp) }
+
+  FluidListDetailScaffold(
+    ambient = ambient,
+    showDetail = selectedDetailId != null,
+    sizes = sizes,
+    list = { twoPane ->
+      // When rotating from tablet two-pane to compact single-pane, promote the open session to a pushed route.
+      LaunchedEffect(twoPane) {
+        if (!twoPane) {
+          selectedDetailId?.let { id ->
+            selectedDetailId = null
+            onOpenSession(id)
+          }
+        }
+      }
+      HistoryListPane(
+        container = container,
+        meter = meter,
+        ambient = ambient,
+        selectedDetailId = if (twoPane) selectedDetailId else null,
+        onOpenSession = { id ->
+          if (twoPane) selectedDetailId = id else onOpenSession(id)
+        },
+        onSessionDeleted = { deletedIds ->
+          if (selectedDetailId != null && selectedDetailId in deletedIds) {
+            selectedDetailId = null
+          }
+        },
+      )
+    },
+    detail = {
+      val id = selectedDetailId
+      if (id != null) {
+        SessionScreen(
+          container = container,
+          sessionId = id,
+          onBack = { selectedDetailId = null },
+        )
+      } else {
+        FluidScreen(
+          title = stringResource(R.string.session_default_title),
+          ambient = ambient,
+        ) {
+          item(key = "detail-placeholder") {
+            FluidCard(glass = true) {
+              FluidEmptyState(
+                title = stringResource(R.string.history_detail_empty_title),
+                detail = stringResource(R.string.history_detail_empty_detail),
+              )
+            }
+          }
+        }
+      }
+    },
+  )
+}
+
+@Composable
+private fun HistoryListPane(
+  container: AppContainer,
+  meter: MeterController,
+  ambient: FluidAmbient,
+  selectedDetailId: Long?,
+  onOpenSession: (Long) -> Unit,
+  onSessionDeleted: (Set<Long>) -> Unit,
+) {
   val engine = container.meterEngine
   val isFront by LocalFluidRouteFront.current
   val locale = fluidFormatLocale()
+  val selectionLabels = FluidSelectionLabels.of(fluidLanguage())
+
   // Only collect 1 Hz trace updates while History is visible and STARTED; offscreen tabs do zero snapshot copies.
   val slice = if (isFront) {
     remember(engine) {
@@ -99,37 +204,127 @@ fun HistoryScreen(
           traceSeconds = it.traceSeconds,
         )
       }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = engine.state.value.let {
-      HistoryMeterSlice(it.isMeasuring, it.sessionId, it.startedAt, it.offsetDb, it.traceSeconds)
-    }).value
+    }.collectAsStateWithLifecycle(
+      initialValue = engine.state.value.let {
+        HistoryMeterSlice(it.isMeasuring, it.sessionId, it.startedAt, it.offsetDb, it.traceSeconds)
+      },
+    ).value
   } else {
     val s = engine.state.value
     HistoryMeterSlice(s.isMeasuring, s.sessionId, s.startedAt, s.offsetDb, s.traceSeconds)
   }
+
   val prefs by container.meterSettings.preferences.collectAsStateWithLifecycle(initialValue = MeterPreferences())
   val sessions by container.sessions.observeFinished().collectAsStateWithLifecycle(initialValue = null)
   val palette = rememberLevelPalette()
   val scope = rememberCoroutineScope()
+
   var range by rememberSaveable { mutableStateOf(TraceRange.FiveMinutes) }
-  var pendingDelete by remember { mutableStateOf<SessionListItem?>(null) }
+  var query by rememberSaveable { mutableStateOf("") }
+  var selectedFilter by rememberSaveable { mutableStateOf<String?>(null) }
+  var sortOrder by rememberSaveable { mutableStateOf(HistorySort.Newest) }
+  var selecting by rememberSaveable { mutableStateOf(false) }
+  val selectionState = rememberFluidSelectionState<Long>()
+  var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
+  var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
+
+  val todayTitle = stringResource(R.string.date_today_title)
+  val yesterdayTitle = stringResource(R.string.date_yesterday_title)
+  val todayShort = stringResource(R.string.date_today)
+  val yesterdayShort = stringResource(R.string.date_yesterday)
+  val deleteLabel = stringResource(R.string.action_delete)
+  val rangeLabels = TraceRange.entries.associateWith { stringResource(it.labelRes) }
+  val today = LocalDate.now()
+
+  val filteredSessions = remember(sessions, query, selectedFilter, sortOrder, prefs.doseCriterion, today, locale, todayShort, yesterdayShort) {
+    sessions?.let {
+      filterAndSortSessions(
+        sessions = it,
+        query = query,
+        categoryId = selectedFilter,
+        sort = sortOrder,
+        criterion = prefs.doseCriterion,
+        today = today,
+        fallbackTitle = { entry ->
+          formatSessionStart(entry.session.startedAt, todayShort, yesterdayShort, today = today, locale = locale)
+        },
+      )
+    }
+  }
+
+  // Exit selection mode cleanly if the list becomes empty.
+  LaunchedEffect(sessions?.size) {
+    if (sessions.isNullOrEmpty() && selecting) {
+      selectionState.clear()
+      selecting = false
+    }
+  }
 
   val trace = remember(isFront, slice.traceSeconds, prefs.weighting, slice.sessionId) {
     if (isFront) engine.trace.snapshot(prefs.weighting) else null
   }
-  val todayTitle = stringResource(R.string.date_today_title)
-  val yesterdayTitle = stringResource(R.string.date_yesterday_title)
-  val deleteLabel = stringResource(R.string.action_delete)
-  val rangeLabels = TraceRange.entries.associateWith { stringResource(it.labelRes) }
+
+  val categories = listOf(
+    FluidSearchCategory(HistoryFilterIds.TODAY, stringResource(R.string.history_filter_today)),
+    FluidSearchCategory(HistoryFilterIds.LOUD, stringResource(R.string.history_filter_loud)),
+    FluidSearchCategory(HistoryFilterIds.RISK, stringResource(R.string.history_filter_risk)),
+    FluidSearchCategory(HistoryFilterIds.NOTES, stringResource(R.string.history_filter_notes)),
+  )
+
+  val sortOptions = listOf(
+    FluidSelectOption(HistorySort.Newest, stringResource(R.string.history_sort_newest)),
+    FluidSelectOption(HistorySort.Loudest, stringResource(R.string.history_sort_loudest)),
+    FluidSelectOption(HistorySort.Longest, stringResource(R.string.history_sort_longest)),
+    FluidSelectOption(HistorySort.HighestDose, stringResource(R.string.history_sort_dose)),
+  )
+
+  val visibleIds = remember(filteredSessions) { filteredSessions?.map { it.session.id }.orEmpty() }
+  val selectedCount = selectionState.countIn(visibleIds.size)
+  val selectedIds = remember(selectionState.mode, visibleIds) {
+    visibleIds.filter { selectionState.isSelected(it) }.toSet()
+  }
 
   val subtitle = sessions?.let { list ->
     if (list.isEmpty()) stringResource(R.string.history_subtitle_empty)
     else pluralStringResource(R.plurals.history_subtitle_count, list.size, list.size)
   }
 
+  val dangerColor = MaterialTheme.colorScheme.error
+
   FluidScreen(
     title = stringResource(R.string.history_title),
     subtitle = subtitle,
-    ambient = remember { FluidAmbient(tone = FluidHeroTone.SecondaryToTertiary) },
+    ambient = ambient,
+    toolbar = {
+      if (selecting) {
+        selection(
+          state = selectionState,
+          count = selectedCount,
+          onSelectAll = if (visibleIds.isNotEmpty()) ({ selectionState.selectAll() }) else null,
+          onDone = {
+            selectionState.clear()
+            selecting = false
+          },
+          labels = selectionLabels,
+        ) {
+          button(
+            id = "bulk-delete",
+            icon = FluidIcons.Delete,
+            label = deleteLabel,
+            caption = deleteLabel,
+            role = FluidButtonRole.Destructive,
+            placement = FluidToolbarPlacement.BottomBar,
+            enabled = selectedCount > 0,
+            onClick = { confirmBulkDelete = true },
+          )
+        }
+      } else if (!sessions.isNullOrEmpty()) {
+        selectButton(
+          onClick = { selecting = true },
+          label = selectionLabels.select,
+        )
+      }
+    },
   ) {
     if (trace != null && trace.size >= 2) {
       item(key = "live-header") {
@@ -140,11 +335,12 @@ fun HistoryScreen(
       }
       item(key = "live") {
         FluidCard(glass = true) {
-          FluidSegmentedControl(
+          FluidGlassTabs(
             options = TraceRange.entries,
             selected = range,
             onSelect = { range = it },
-            modifier = Modifier.fillMaxWidth(),
+            size = FluidGlassTabsSize.Compact,
+            scrollable = true,
             label = { rangeLabels.getValue(it) },
           )
           val count = range.seconds?.coerceAtMost(trace.size) ?: trace.size
@@ -172,10 +368,11 @@ fun HistoryScreen(
       }
     }
 
-    val list = sessions
+    val allSessions = sessions
+    val shownSessions = filteredSessions
     when {
-      list == null -> Unit
-      list.isEmpty() -> item(key = "empty") {
+      allSessions == null || shownSessions == null -> Unit
+      allSessions.isEmpty() -> item(key = "empty") {
         FluidCard(glass = true) {
           FluidEmptyState(
             title = stringResource(R.string.history_empty_title),
@@ -194,54 +391,209 @@ fun HistoryScreen(
         }
       }
       else -> {
-        val byDay = list.groupBy { dayOf(it.session.startedAt) }
-        byDay.forEach { (day, items) ->
-          item(key = "day-$day") {
-            FluidSectionHeader(title = formatDayTitle(day, todayTitle, yesterdayTitle, locale = locale))
+        item(key = "search-and-sort") {
+          val quickResults = remember(shownSessions, query, selectedFilter, locale, todayShort, yesterdayShort) {
+            shownSessions.take(6).map { entry ->
+              val offset = entry.session.offsetDb
+              val leq = entry.leqA?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
+              val name = entry.session.name ?: formatSessionStart(
+                entry.session.startedAt, todayShort, yesterdayShort, locale = locale,
+              )
+              FluidSearchResultItem(
+                id = entry.session.id.toString(),
+                title = name,
+                subtitle = "${formatDurationWords(entry.session.durationSeconds)} · Leq ${formatDb(leq, locale = locale)} dB(A)",
+                categoryId = selectedFilter,
+                icon = FluidIcons.GraphicEq,
+              )
+            }
           }
-          fluidGlassGroups(items, key = "group-$day") { entry ->
-            val offset = entry.session.offsetDb
-            val leq = entry.leqA?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
-            val max = entry.maxA?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
-            val dose = entry.session.doseNiosh?.takeIf { it >= 1 }
-            FluidListRow(
-              title = entry.session.name ?: formatSessionStart(entry.session.startedAt),
-              subtitle = stringResource(
-                R.string.history_row_subtitle,
-                formatDurationWords(entry.session.durationSeconds),
-                formatDb(leq, locale = locale),
-              ),
-              meta = if (dose != null) {
-                stringResource(R.string.history_row_meta_dose, formatDb(max, locale = locale), formatPercent(dose, locale))
-              } else {
-                stringResource(R.string.history_row_meta, formatDb(max, locale = locale))
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FluidExpandableSearch(
+              query = query,
+              onQueryChange = { query = it },
+              results = quickResults,
+              onResultClick = { result ->
+                result.id.toLongOrNull()?.let { id ->
+                  query = ""
+                  onOpenSession(id)
+                }
               },
-              tone = leq?.let { palette.toneFor(it) } ?: FluidTone.Neutral,
-              leading = { Icon(FluidIcons.GraphicEq, contentDescription = null) },
-              onClick = { onOpenSession(entry.session.id) },
-              contextActions = {
-                listOf(
-                  FluidContextAction(deleteLabel, FluidIcons.Delete, destructive = true) { pendingDelete = entry },
-                )
-              },
+              categories = categories,
+              selectedCategoryId = selectedFilter,
+              onCategorySelect = { selectedFilter = it },
+              placeholder = stringResource(R.string.history_search_placeholder),
+              emptyMessage = stringResource(R.string.history_search_empty),
+              modifier = Modifier.fillMaxWidth(),
             )
+            FluidSelect(
+              options = sortOptions,
+              selected = sortOrder,
+              onSelect = { sortOrder = it },
+              label = stringResource(R.string.history_sort_label),
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        }
+
+        if (shownSessions.isEmpty()) {
+          item(key = "filter-empty") {
+            FluidCard(glass = true) {
+              FluidEmptyState(
+                title = stringResource(R.string.history_search_empty),
+                detail = stringResource(R.string.history_filter_empty_detail),
+              )
+            }
+          }
+        } else if (sortOrder == HistorySort.Newest) {
+          val byDay = shownSessions.groupBy { dayOf(it.session.startedAt) }
+          byDay.forEach { (day, items) ->
+            item(key = "day-$day") {
+              FluidSectionHeader(title = formatDayTitle(day, todayTitle, yesterdayTitle, today = today, locale = locale))
+            }
+            fluidGlassGroups(items, key = "group-$day") { entry ->
+              key(entry.session.id) {
+                SessionHistoryRow(
+                  entry = entry,
+                  criterion = prefs.doseCriterion,
+                  palette = palette,
+                  locale = locale,
+                  dangerColor = dangerColor,
+                  deleteLabel = deleteLabel,
+                  selecting = selecting,
+                  checked = selectionState.isSelected(entry.session.id),
+                  activeDetail = entry.session.id == selectedDetailId,
+                  onClick = {
+                    if (selecting) selectionState.toggle(entry.session.id) else onOpenSession(entry.session.id)
+                  },
+                  onRequestDelete = { pendingDeleteId = entry.session.id },
+                )
+              }
+            }
+          }
+        } else {
+          fluidGlassGroups(shownSessions, key = "sorted-${sortOrder.name}") { entry ->
+            key(entry.session.id) {
+              SessionHistoryRow(
+                entry = entry,
+                criterion = prefs.doseCriterion,
+                palette = palette,
+                locale = locale,
+                dangerColor = dangerColor,
+                deleteLabel = deleteLabel,
+                selecting = selecting,
+                checked = selectionState.isSelected(entry.session.id),
+                activeDetail = entry.session.id == selectedDetailId,
+                onClick = {
+                  if (selecting) selectionState.toggle(entry.session.id) else onOpenSession(entry.session.id)
+                },
+                onRequestDelete = { pendingDeleteId = entry.session.id },
+              )
+            }
           }
         }
       }
     }
   }
 
+  val pendingDelete = remember(pendingDeleteId, sessions) {
+    pendingDeleteId?.let { id -> sessions?.firstOrNull { it.session.id == id } }
+  }
   pendingDelete?.let { item ->
     val displayName = item.session.name ?: formatSessionStart(item.session.startedAt)
     DeleteSessionAlert(
       message = stringResource(R.string.delete_session_message_named, displayName),
-      onDismiss = { pendingDelete = null },
+      onDismiss = { pendingDeleteId = null },
       onConfirm = {
-        pendingDelete = null
-        scope.launch { container.sessions.delete(item.session.id) }
+        val id = item.session.id
+        pendingDeleteId = null
+        onSessionDeleted(setOf(id))
+        scope.launch { container.sessions.delete(id) }
       },
     )
   }
+
+  if (confirmBulkDelete && selectedIds.isNotEmpty()) {
+    DeleteSessionAlert(
+      message = pluralStringResource(R.plurals.delete_sessions_bulk_message, selectedIds.size, selectedIds.size),
+      onDismiss = { confirmBulkDelete = false },
+      onConfirm = {
+        val ids = selectedIds
+        confirmBulkDelete = false
+        selectionState.clear()
+        selecting = false
+        onSessionDeleted(ids)
+        scope.launch { container.sessions.deleteMany(ids) }
+      },
+    )
+  }
+}
+
+@Composable
+private fun SessionHistoryRow(
+  entry: SessionListItem,
+  criterion: DoseCriterion,
+  palette: dev.pampa.pampasounds.ui.theme.LevelPalette,
+  locale: java.util.Locale,
+  dangerColor: androidx.compose.ui.graphics.Color,
+  deleteLabel: String,
+  selecting: Boolean,
+  checked: Boolean,
+  activeDetail: Boolean,
+  onClick: () -> Unit,
+  onRequestDelete: () -> Unit,
+) {
+  val offset = entry.session.offsetDb
+  val leq = entry.leqA?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
+  val max = entry.maxA?.let { dbfsToSpl(it, offset) }?.takeUnless { it.isNaN() }
+  val doseValue = if (criterion == DoseCriterion.Osha) entry.session.doseOsha else entry.session.doseNiosh
+  val dose = doseValue?.takeIf { it >= 1 }
+  val swipeState = rememberFluidSwipeState()
+  val latestDelete by rememberUpdatedState(onRequestDelete)
+  val deleteSwipe = remember(entry.session.id, deleteLabel, dangerColor) {
+    FluidSwipeAction(
+      label = deleteLabel,
+      icon = FluidIcons.Delete,
+      color = dangerColor,
+      removesItem = false,
+      onAction = { latestDelete() },
+    )
+  }
+
+  FluidListRow(
+    title = entry.session.name ?: formatSessionStart(entry.session.startedAt),
+    subtitle = stringResource(
+      R.string.history_row_subtitle,
+      formatDurationWords(entry.session.durationSeconds),
+      formatDb(leq, locale = locale),
+    ),
+    meta = if (dose != null) {
+      stringResource(R.string.history_row_meta_dose, formatDb(max, locale = locale), formatPercent(dose, locale))
+    } else {
+      stringResource(R.string.history_row_meta, formatDb(max, locale = locale))
+    },
+    selected = activeDetail || (selecting && checked),
+    tone = leq?.let { palette.toneFor(it) } ?: FluidTone.Neutral,
+    leading = {
+      if (selecting) {
+        // Pure visual selection mark so TalkBack focuses the row once instead of two duplicate toggles.
+        FluidSelectionMark(selected = checked, contentDescription = null)
+      } else {
+        Icon(FluidIcons.GraphicEq, contentDescription = null)
+      }
+    },
+    onClick = onClick,
+    modifier = if (!selecting) {
+      Modifier.fluidSwipeActions(state = swipeState, endAction = deleteSwipe)
+    } else {
+      Modifier
+    },
+    contextActions = if (!selecting) {
+      { listOf(deleteSwipe.asContextAction(destructive = true)) }
+    } else {
+      null
+    },
+  )
 }
 
 private fun dayOf(epochMillis: Long): LocalDate =

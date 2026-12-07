@@ -1,8 +1,9 @@
 package dev.pampa.pampasounds.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -10,33 +11,44 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
-import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassPreference
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassSize
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabsSize
 import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
+import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
-import dev.antigravity.fluidengine.ui.fluid.FluidPromptAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidRowValue
+import dev.antigravity.fluidengine.ui.fluid.FluidRulerDial
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
-import dev.antigravity.fluidengine.ui.fluid.FluidSlider
-import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
+import dev.antigravity.fluidengine.ui.fluid.FluidSelect
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
+import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.fluidAppearanceSection
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
@@ -51,10 +63,12 @@ import dev.pampa.pampasounds.BuildConfig
 import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.dsp.Calibration
 import dev.pampa.pampasounds.dsp.CaptureSource
+import dev.pampa.pampasounds.dsp.DoseCriterion
 import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.TimeWeighting
 import dev.pampa.pampasounds.dsp.dbfsToSpl
 import dev.pampa.pampasounds.settings.MeterPreferences
+import dev.pampa.pampasounds.ui.LocalSoundsConfirmation
 import dev.pampa.pampasounds.ui.format.formatDb
 import dev.pampa.pampasounds.ui.format.labelRes
 import dev.pampa.pampasounds.ui.format.shortLabel
@@ -86,7 +100,8 @@ fun SettingsScreen(container: AppContainer) {
   }.collectAsStateWithLifecycle(initialValue = SettingsMeterSlice())
   val scope = rememberCoroutineScope()
   val locale = fluidFormatLocale()
-  var calibrating by remember { mutableStateOf(false) }
+  val confirmation = LocalSoundsConfirmation.current
+  var calibrating by rememberSaveable { mutableStateOf(false) }
 
   var draftTrim by remember { mutableStateOf<Float?>(null) }
   var draftGlass by remember { mutableStateOf<Float?>(null) }
@@ -98,16 +113,21 @@ fun SettingsScreen(container: AppContainer) {
       draftGlass = null
     }
   }
+
   val trim = draftTrim?.toDouble() ?: prefs.trimDb
   val trimRange = Calibration.TRIM_RANGE_DB.toFloat()
   val source = meterSlice.source
-  val trimLabel = "${if (trim > 0) "+" else ""}${formatDb(trim, locale = locale)} dB"
   val trimZeroLabel = stringResource(R.string.settings_trim_zero)
   val trimDirectionLabel = when {
     trim == 0.0 -> trimZeroLabel
     trim > 0 -> stringResource(R.string.settings_trim_higher)
     else -> stringResource(R.string.settings_trim_lower)
   }
+  val calibrationSavedLabel = stringResource(R.string.settings_calibration_saved)
+  val doseOptions = listOf(
+    FluidSelectOption(DoseCriterion.Niosh, stringResource(R.string.settings_dose_niosh_option)),
+    FluidSelectOption(DoseCriterion.Osha, stringResource(R.string.settings_dose_osha_option)),
+  )
 
   FluidScreen(
     title = stringResource(R.string.settings_title),
@@ -122,44 +142,57 @@ fun SettingsScreen(container: AppContainer) {
     }
     item(key = "calibration") {
       FluidCard(glass = true) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-            text = trimLabel,
-            style = FluidTextStyles.numeric,
-            color = MaterialTheme.colorScheme.onSurface,
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          FluidRulerDial(
+            value = { (draftTrim ?: prefs.trimDb.toFloat()).coerceIn(-trimRange, trimRange) },
+            onValueChange = { draftTrim = (it * 10f).roundToInt() / 10f },
+            valueRange = -trimRange..trimRange,
+            step = 0.1f,
+            majorEvery = 10,
+            neutralValue = 0f,
+            valueText = { v -> "${if (v > 0f) "+" else ""}${formatDb(v.toDouble(), locale = locale)} dB" },
+            contentDescription = stringResource(R.string.settings_trim_slider_cd),
+            onValueChangeFinished = {
+              val value = draftTrim ?: return@FluidRulerDial
+              scope.launch {
+                container.meterSettings.setTrim(value.toDouble())
+                draftTrim = null
+              }
+            },
+            modifier = Modifier.fillMaxWidth(),
           )
+
           Text(
             text = trimDirectionLabel,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
           )
-        }
-        FluidSlider(
-          value = trim.toFloat().coerceIn(-trimRange, trimRange),
-          onValueChange = { draftTrim = (it * 10f).roundToInt() / 10f },
-          valueRange = -trimRange..trimRange,
-          snapValues = listOf(0f),
-          snapThreshold = 0.01f,
-          contentDescription = stringResource(R.string.settings_trim_slider_cd),
-          stateDescription = if (trim == 0.0) trimZeroLabel else trimLabel,
-          onValueChangeFinished = {
-            val value = draftTrim ?: return@FluidSlider
-            scope.launch {
-              container.meterSettings.setTrim(value.toDouble())
-              draftTrim = null
+
+          Text(
+            text = stringResource(R.string.settings_dial_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+          )
+
+          FluidGlassButtonGroup(
+            size = FluidGlassSize.Compact,
+            label = stringResource(R.string.settings_trim_slider_cd),
+          ) {
+            val steps = listOf(-1.0, -0.1, 0.1, 1.0)
+            steps.forEachIndexed { index, step ->
+              if (index > 0) FluidGlassButtonGroupSeparator()
+              FluidGlassButtonGroupItem(
+                text = (if (step > 0) "+" else "−") + formatDb(abs(step), locale = locale),
+                grip = FluidPressGrip.YieldsToScroll,
+                onClick = { scope.launch { container.meterSettings.setTrim(prefs.trimDb + step) } },
+              )
             }
-          },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          for (step in listOf(-1.0, -0.1, 0.1, 1.0)) {
-            FluidButton(
-              text = (if (step > 0) "+" else "−") + formatDb(abs(step), locale = locale),
-              onClick = { scope.launch { container.meterSettings.setTrim(prefs.trimDb + step) } },
-              style = FluidButtonStyle.Tinted,
-              size = FluidButtonSize.Small,
-              modifier = Modifier.weight(1f),
-              grip = FluidPressGrip.YieldsToScroll,
-            )
           }
         }
       }
@@ -203,40 +236,56 @@ fun SettingsScreen(container: AppContainer) {
       val fastLabel = stringResource(R.string.label_fast)
       val slowLabel = stringResource(R.string.label_slow)
       FluidCard(glass = true) {
-        Text(
-          stringResource(R.string.settings_weighting_title),
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        FluidSegmentedControl(
-          options = FrequencyWeighting.entries,
-          selected = prefs.weighting,
-          onSelect = { scope.launch { container.meterSettings.setWeighting(it) } },
-          modifier = Modifier.fillMaxWidth(),
-          label = { it.shortLabel() },
-        )
-        Text(
-          stringResource(R.string.settings_weighting_help),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-          stringResource(R.string.settings_time_weighting_title),
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        FluidSegmentedControl(
-          options = TimeWeighting.entries,
-          selected = prefs.timeWeighting,
-          onSelect = { scope.launch { container.meterSettings.setTimeWeighting(it) } },
-          modifier = Modifier.fillMaxWidth(),
-          label = { if (it == TimeWeighting.Fast) fastLabel else slowLabel },
-        )
-        Text(
-          stringResource(R.string.settings_time_weighting_help),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            stringResource(R.string.settings_weighting_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          FluidGlassTabs(
+            options = FrequencyWeighting.entries,
+            selected = prefs.weighting,
+            onSelect = { scope.launch { container.meterSettings.setWeighting(it) } },
+            size = FluidGlassTabsSize.Regular,
+            label = { "dB(${it.shortLabel()})" },
+          )
+          Text(
+            stringResource(R.string.settings_weighting_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
+          Text(
+            stringResource(R.string.settings_time_weighting_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          FluidGlassTabs(
+            options = TimeWeighting.entries,
+            selected = prefs.timeWeighting,
+            onSelect = { scope.launch { container.meterSettings.setTimeWeighting(it) } },
+            size = FluidGlassTabsSize.Compact,
+            label = { if (it == TimeWeighting.Fast) fastLabel else slowLabel },
+          )
+          Text(
+            stringResource(R.string.settings_time_weighting_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
+          FluidSelect(
+            options = doseOptions,
+            selected = prefs.doseCriterion,
+            onSelect = { scope.launch { container.meterSettings.setDoseCriterion(it) } },
+            label = stringResource(R.string.settings_dose_criterion_title),
+            modifier = Modifier.fillMaxWidth(),
+          )
+          Text(
+            stringResource(R.string.settings_dose_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
     }
     item(key = "meter-switches") {
@@ -305,8 +354,15 @@ fun SettingsScreen(container: AppContainer) {
       onDismiss = { calibrating = false },
       onConfirm = { measured, reference ->
         calibrating = false
+        val newTrim = Calibration.trimForReference(prefs.trimDb, measured, reference)
         scope.launch {
-          container.meterSettings.setTrim(Calibration.trimForReference(prefs.trimDb, measured, reference))
+          container.meterSettings.setTrim(newTrim)
+          confirmation?.show(
+            title = calibrationSavedLabel,
+            subtitle = "${if (newTrim > 0) "+" else ""}${formatDb(newTrim, locale = locale)} dB",
+            preset = FluidConfirmationPreset.Verified,
+            sweepOrigin = null,
+          )
         }
       },
     )
@@ -314,8 +370,9 @@ fun SettingsScreen(container: AppContainer) {
 }
 
 /**
- * Reference-meter calibration dialog: freezes the current app reading when opened so the user can
- * compare it calmly against an external sound level meter.
+ * Reference-meter calibration dialog with R35 `FluidTextField` + `FluidInputErrorPill`:
+ * freezes the app's reading when opened so the comparison against a reference meter is calm and exact.
+ * Shows validation errors only after a confirm attempt or IME Done so typing multi-digit values never flashes errors.
  */
 @Composable
 private fun CalibrationDialog(
@@ -324,31 +381,71 @@ private fun CalibrationDialog(
   onDismiss: () -> Unit,
   onConfirm: (measured: Double, reference: Double) -> Unit,
 ) {
-  val frozen = remember { currentReading }
+  val frozenRaw = rememberSaveable { currentReading ?: Double.NaN }
+  val frozen = frozenRaw.takeUnless { it.isNaN() }
   val locale = fluidFormatLocale()
+  var input by rememberSaveable { mutableStateOf("") }
+  var errorTrigger by rememberSaveable { mutableIntStateOf(0) }
+
   val errNotNumber = stringResource(R.string.calibration_error_not_number)
   val errOutOfRange = stringResource(R.string.calibration_error_out_of_range)
   val errNoReading = stringResource(R.string.calibration_error_no_reading)
 
-  FluidPromptAlert(
+  val verdict = validateCalibrationInput(input, frozen)
+  val errorMessage = when (verdict) {
+    is CalibrationVerdict.Invalid -> when (verdict.error) {
+      CalibrationError.NotANumber -> errNotNumber
+      CalibrationError.OutOfRange -> errOutOfRange
+      CalibrationError.NoAppReading -> errNoReading
+    }
+    else -> null
+  }
+  val showError = errorTrigger > 0 && errorMessage != null
+
+  fun submit() {
+    if (verdict == CalibrationVerdict.Valid) {
+      val reference = parseReference(input)
+      if (frozen != null && reference != null) onConfirm(frozen, reference)
+    } else if (verdict is CalibrationVerdict.Invalid) {
+      errorTrigger++
+    }
+  }
+
+  FluidAlert(
+    onDismissRequest = onDismiss,
     title = stringResource(R.string.settings_calibrate_dialog_title),
     message = stringResource(R.string.settings_calibrate_dialog_message, unit, formatDb(frozen, locale = locale)),
-    onDismissRequest = onDismiss,
-    onConfirm = { text ->
-      val reference = parseReference(text)
-      if (frozen != null && reference != null) onConfirm(frozen, reference)
-    },
-    placeholder = stringResource(R.string.settings_calibrate_dialog_placeholder),
-    confirmLabel = stringResource(R.string.settings_calibrate_dialog_confirm),
-    validate = { text ->
-      calibrationValidation(text, frozen) { error ->
-        when (error) {
-          CalibrationError.NotANumber -> errNotNumber
-          CalibrationError.OutOfRange -> errOutOfRange
-          CalibrationError.NoAppReading -> errNoReading
-        }
-      }
-    },
-    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-  )
+    actions = listOf(
+      FluidAlertAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+      FluidAlertAction(
+        stringResource(R.string.settings_calibrate_dialog_confirm),
+        emphasis = FluidAlertAction.Emphasis.Preferred,
+        enabled = verdict != CalibrationVerdict.Incomplete,
+        onClick = ::submit,
+      ),
+    ),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FluidTextField(
+        value = input,
+        onValueChange = {
+          input = it
+          if (errorTrigger > 0) errorTrigger = 0
+        },
+        placeholder = stringResource(R.string.settings_calibrate_dialog_placeholder),
+        isError = showError,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
+        modifier = Modifier.fillMaxWidth(),
+      )
+      FluidInputErrorPill(
+        message = errorMessage,
+        visible = showError,
+        trigger = errorTrigger,
+      )
+    }
+  }
 }
