@@ -2,6 +2,8 @@ package dev.pampa.pampasounds.ui.live
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
@@ -200,7 +202,7 @@ fun LiveScreen(
       columns = columns,
       sections = listOf(
         FluidColumnSection(key = "hero") {
-          Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             LiveGaugeCard(
               stateFlow = engine.state,
               isFront = isFront,
@@ -333,6 +335,7 @@ private fun LiveControlBlock(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiveGaugeCard(
   stateFlow: StateFlow<MeterState>,
@@ -352,7 +355,7 @@ private fun LiveGaugeCard(
     Column(
       modifier = Modifier.fillMaxWidth(),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       // Isolated 8 Hz ticking scope: tabs and quick actions below never recompose on live ticks.
       LiveGaugeReadingSection(
@@ -362,21 +365,27 @@ private fun LiveGaugeCard(
         palette = palette,
       )
 
-      FluidGlassTabs(
-        options = FrequencyWeighting.entries,
-        selected = prefs.weighting,
-        onSelect = onWeightingChange,
-        size = FluidGlassTabsSize.Regular,
-        label = { it.unitLabel() },
-      )
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        FluidGlassTabs(
+          options = FrequencyWeighting.entries,
+          selected = prefs.weighting,
+          onSelect = onWeightingChange,
+          size = FluidGlassTabsSize.Compact,
+          label = { it.unitLabel() },
+        )
 
-      FluidGlassTabs(
-        options = TimeWeighting.entries,
-        selected = prefs.timeWeighting,
-        onSelect = onTimeWeightingChange,
-        size = FluidGlassTabsSize.Compact,
-        label = { if (it == TimeWeighting.Fast) fastLabel else slowLabel },
-      )
+        FluidGlassTabs(
+          options = TimeWeighting.entries,
+          selected = prefs.timeWeighting,
+          onSelect = onTimeWeightingChange,
+          size = FluidGlassTabsSize.Compact,
+          label = { if (it == TimeWeighting.Fast) fastLabel else slowLabel },
+        )
+      }
 
       FluidGlassButtonGroup(
         size = FluidGlassSize.Compact,
@@ -448,7 +457,7 @@ private fun LiveGaugeReadingSection(
   Column(
     modifier = Modifier.fillMaxWidth(),
     horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -481,7 +490,7 @@ private fun LiveGaugeReadingSection(
       maxLabel = "120",
       thresholds = thresholds,
       color = palette.safe,
-      size = 196.dp,
+      size = 180.dp,
     )
 
     Text(

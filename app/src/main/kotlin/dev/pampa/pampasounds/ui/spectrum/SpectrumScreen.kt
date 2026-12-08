@@ -295,6 +295,7 @@ fun SpectrumScreen(container: AppContainer, meter: MeterController) {
     contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
     metrics = metrics,
     ambient = remember { FluidAmbient(tone = FluidHeroTone.PrimaryToSecondary) },
+    toolbar = { title() },
   ) {
     if (meta == null) {
       item(key = "empty") {

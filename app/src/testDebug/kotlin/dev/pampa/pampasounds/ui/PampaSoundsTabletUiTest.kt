@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
@@ -178,5 +179,24 @@ class PampaSoundsTabletUiTest {
     compose.onAllNodesWithText(app.getString(R.string.settings_section_calibration), ignoreCase = true)
       .onFirst()
       .assertExists()
+  }
+
+  @Test
+  fun tabletLandscapeStartButtonFitsAboveTheFoldAtDefaultFontScale() {
+    val app = app()
+    compose.setContent {
+      PampaSoundsTheme(settings = EngineSettings(themeMode = ThemeMode.DARK)) {
+        AppRoot(container = app.container, launchedDirectly = true)
+      }
+    }
+    compose.waitForIdle()
+
+    val startNode = compose.onAllNodesWithText(app.getString(R.string.action_start_measuring)).onFirst()
+    startNode.assertIsDisplayed()
+    val bounds = startNode.getUnclippedBoundsInRoot()
+    assertTrue(
+      "Expected primary Start CTA to fit completely above the fold on 1280x800dp landscape, got bottom=${bounds.bottom}",
+      bounds.bottom <= 800.dp,
+    )
   }
 }

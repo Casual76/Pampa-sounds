@@ -47,7 +47,6 @@ import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityHost
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityLabels
 import dev.antigravity.fluidengine.ui.fluid.activity.rememberFluidActivityHostState
 import dev.antigravity.fluidengine.ui.fluid.fluidChromePages
-import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassModalObscured
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -74,17 +73,12 @@ import dev.pampa.pampasounds.BuildConfig
 import dev.pampa.pampasounds.LaunchCommand
 import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.audio.MeterService
-import dev.pampa.pampasounds.dsp.TimeWeighting
-import dev.pampa.pampasounds.dsp.dbfsToSpl
-import dev.pampa.pampasounds.ui.format.formatDb
-import dev.pampa.pampasounds.ui.format.unitLabel
 import dev.pampa.pampasounds.ui.history.HistoryScreen
 import dev.pampa.pampasounds.ui.live.LiveScreen
 import dev.pampa.pampasounds.ui.nav.Routes
 import dev.pampa.pampasounds.ui.session.SessionScreen
 import dev.pampa.pampasounds.ui.settings.SettingsScreen
 import dev.pampa.pampasounds.ui.spectrum.SpectrumScreen
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -178,51 +172,31 @@ fun AppRoot(
   ) {
     val meter = rememberMeterController(container)
     val activityLabels = FluidActivityLabels.of(fluidLanguage())
-    val locale = fluidFormatLocale()
-    val pillTitleTemplate = stringResource(R.string.live_pill_title)
-    val pillTitleIdle = stringResource(R.string.live_pill_title_idle)
+    val pillTitle = stringResource(R.string.live_pill_title_idle)
     val showLivePill = isMeasuring && (!onMainRoute || selectedTab != SoundsTab.Live)
 
-    // Keep the top-bar FluidActivityHost pill updated at 1 Hz (never 8 Hz), strictly while STARTED.
-    LaunchedEffect(showLivePill, lifecycleOwner, container, activities, activityLabels, locale, pillTitleTemplate, pillTitleIdle) {
+    // Publish the FluidActivityHost pill with a stable title (never mutating width at 1 Hz, which
+    // would re-trigger FluidToolbar's glass morph blur every second); FluidActivity.recording's
+    // built-in tabular clock ticks smoothly on its own while STARTED.
+    LaunchedEffect(showLivePill, lifecycleOwner, container, activities, activityLabels, pillTitle) {
       if (!showLivePill) {
         activities.remove(MeterService.LIVE_ACTIVITY_ID)
         return@LaunchedEffect
       }
       lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-        combine(
-          container.meterEngine.state
-            .map { Triple(it.isMeasuring, it.traceSeconds, it.startedAtElapsedMillis) }
-            .distinctUntilChanged(),
-          container.meterSettings.preferences
-            .map { it.weighting to it.timeWeighting }
-            .distinctUntilChanged(),
-        ) { meterTuple, (weighting, timeWeighting) -> meterTuple to (weighting to timeWeighting) }
-          .collect { (meterTuple, prefPair) ->
-            val (measuring, _, startedElapsed) = meterTuple
-            val (weighting, timeWeighting) = prefPair
+        container.meterEngine.state
+          .map { it.isMeasuring to it.startedAtElapsedMillis }
+          .distinctUntilChanged()
+          .collect { (measuring, startedElapsed) ->
             if (!measuring) {
               activities.remove(MeterService.LIVE_ACTIVITY_ID)
               return@collect
-            }
-            val state = container.meterEngine.state.value
-            val w = weighting.ordinal
-            val nowDb = state.tick?.let { tick ->
-              dbfsToSpl(
-                if (timeWeighting == TimeWeighting.Fast) tick.fastDb[w] else tick.slowDb[w],
-                state.offsetDb,
-              )
-            }
-            val title = if (nowDb != null && nowDb.isFinite()) {
-              String.format(locale, pillTitleTemplate, "${formatDb(nowDb, locale = locale)} ${weighting.unitLabel()}")
-            } else {
-              pillTitleIdle
             }
             activities.publish(
               FluidActivity.recording(
                 startedAtMillis = startedElapsed,
                 id = MeterService.LIVE_ACTIVITY_ID,
-                title = title,
+                title = pillTitle,
                 onStop = meter.stop,
                 onOpen = {
                   nav.popBackStack(Routes.MAIN, inclusive = false)

@@ -241,6 +241,7 @@ fun SettingsScreen(container: AppContainer) {
     title = stringResource(R.string.settings_title),
     subtitle = stringResource(R.string.settings_subtitle),
     ambient = remember { FluidAmbient(tone = FluidHeroTone.Tertiary) },
+    toolbar = { title() },
   ) {
     item(key = "account-header") {
       FluidSectionHeader(title = stringResource(R.string.settings_section_account))

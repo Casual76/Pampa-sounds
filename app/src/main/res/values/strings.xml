@@ -346,6 +346,7 @@
   <!-- Phase 3: Widget Glance, Quick Tile, Live Updates & Share-In DSP Analysis -->
   <string name="widget_sounds_title">Sound Level Meter</string>
   <string name="widget_sounds_description">Live decibels or latest saved acoustic session at a glance.</string>
+  <string name="widget_title_short">Sounds</string>
   <string name="widget_preview_sample_db">54.2 dB(A)</string>
   <string name="widget_preview_sample_detail">Leq · Quiet room</string>
   <string name="widget_initial_placeholder">— dB(A)</string>

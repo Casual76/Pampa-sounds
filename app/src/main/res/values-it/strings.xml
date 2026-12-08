@@ -346,6 +346,7 @@
   <!-- Fase 3: Widget Glance, Quick Tile, Live Updates e Share-In Analisi DSP -->
   <string name="widget_sounds_title">Fonometro</string>
   <string name="widget_sounds_description">Decibel in diretta o ultima sessione acustica salvata a colpo d\'occhio.</string>
+  <string name="widget_title_short">Sounds</string>
   <string name="widget_preview_sample_db">54,2 dB(A)</string>
   <string name="widget_preview_sample_detail">Leq · Stanza silenziosa</string>
   <string name="widget_initial_placeholder">— dB(A)</string>

@@ -281,7 +281,7 @@ fun SoundsWidgetContent(
 
   EngineWidgetSurface(palette = palette, layout = layout, onClick = openApp) {
     EngineWidgetHeader(
-      title = context.getString(R.string.app_name),
+      title = context.getString(if (layout.compact) R.string.widget_title_short else R.string.app_name),
       subtitle = headerSubtitle,
       subtitleIsWarning = isDanger,
       palette = palette,

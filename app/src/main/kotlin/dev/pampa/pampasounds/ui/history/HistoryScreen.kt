@@ -172,6 +172,7 @@ fun HistoryScreen(
         FluidScreen(
           title = stringResource(R.string.session_default_title),
           ambient = ambient,
+          toolbar = { title() },
         ) {
           item(key = "detail-placeholder") {
             FluidCard(glass = true) {
