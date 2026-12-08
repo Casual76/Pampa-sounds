@@ -10,14 +10,17 @@ import dev.pampa.pampasounds.dsp.SILENCE_DBFS
 import dev.pampa.pampasounds.dsp.TimeWeighting
 import dev.pampa.pampasounds.dsp.dbToPower
 import dev.pampa.pampasounds.dsp.powerToDb
+import dev.pampa.pampasounds.sync.SessionSyncMapper
 import dev.pampa.pampasounds.ui.format.isRawDbfsSession
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Full session detail: entity + per-weighting statistics. */
@@ -36,15 +39,37 @@ class SessionResult(
   val bandsDbfs: DoubleArray?,
 )
 
-/** Recomputes NIOSH and OSHA dose percentages from per-second A-weighted dBFS samples and a new [offsetDb]. */
-internal fun computeRecalibratedDoses(eqADbfs: Iterable<Double>, offsetDb: Double): Pair<Double, Double> {
+/** Recomputes NIOSH and OSHA dose percentages from A-weighted dBFS samples and a new [offsetDb]. */
+internal fun computeRecalibratedDoses(
+  eqADbfs: Iterable<Double>,
+  offsetDb: Double,
+  secondsPerEntry: Double = 1.0,
+): Pair<Double, Double> {
   val histogram = LevelHistogram()
   for (value in eqADbfs) {
     if (value.isFinite()) histogram.add(value)
   }
-  val niosh = NoiseDose.percent(histogram, offsetDb, DoseCriterion.Niosh)
-  val osha = NoiseDose.percent(histogram, offsetDb, DoseCriterion.Osha)
+  val niosh = NoiseDose.percent(histogram, offsetDb, DoseCriterion.Niosh, secondsPerEntry = secondsPerEntry)
+  val osha = NoiseDose.percent(histogram, offsetDb, DoseCriterion.Osha, secondsPerEntry = secondsPerEntry)
   return niosh to osha
+}
+
+/** True when [sampleCount] represents a full 1-second local recording rather than a downsampled synced summary. */
+internal fun hasCompleteLocalSamples(sampleCount: Int, durationSeconds: Double): Boolean =
+  sampleCount > 0 && durationSeconds > 0.0 && sampleCount.toDouble() >= durationSeconds * 0.9
+
+/** Local session mutation queued asynchronously for [dev.pampa.pampasounds.sync.SoundsSyncCoordinator]. */
+sealed interface SessionMutation {
+  data class Upserted(val sessionId: Long) : SessionMutation
+  data class Renamed(val syncId: String, val name: String?) : SessionMutation
+  data class NotesUpdated(val syncId: String, val notes: String?) : SessionMutation
+  data class Recalibrated(
+    val syncId: String,
+    val offsetDb: Double,
+    val doseNiosh: Double?,
+    val doseOsha: Double?,
+  ) : SessionMutation
+  data class Deleted(val syncIds: List<String>) : SessionMutation
 }
 
 class SessionRepository(
@@ -52,6 +77,16 @@ class SessionRepository(
   private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
   private val lastAllocatedId = AtomicLong(0L)
+
+  /** Unbounded in-memory mutation outbox: repository writes never block on or fail due to sync. */
+  internal val mutationOutbox = Channel<SessionMutation>(Channel.UNLIMITED)
+
+  /** Current local wall-clock timestamp used for session `updatedAt` tracking. */
+  internal fun nowMillis(): Long = clock()
+
+  private fun enqueueMutation(mutation: SessionMutation) {
+    mutationOutbox.trySend(mutation)
+  }
 
   /** Allocates a strictly increasing session ID above both the wall clock and any persisted row ID. */
   fun allocateSessionId(suggested: Long = clock()): Long =
@@ -79,18 +114,38 @@ class SessionRepository(
 
   suspend fun samples(id: Long): List<SampleEntity> = dao.samples(id)
 
+  suspend fun statsFor(id: Long): List<SessionStatsEntity> = dao.statsFor(id)
+
+  suspend fun getById(id: Long): SessionEntity? = dao.getById(id)
+
+  suspend fun getBySyncIdRaw(syncId: String): SessionEntity? = dao.getBySyncIdRaw(syncId)
+
+  suspend fun allFinishedRaw(): List<SessionEntity> = dao.allFinishedRaw()
+
   suspend fun rename(id: Long, name: String?) {
-    dao.rename(id, name?.trim()?.takeIf { it.isNotEmpty() }, clock())
+    val clean = SessionSyncMapper.sanitizeName(name)
+    val existing = dao.getById(id) ?: return
+    val nextUpdatedAt = maxOf(clock(), existing.updatedAt + 1L)
+    dao.rename(id, clean, nextUpdatedAt)
+    if (existing.endedAt != null && existing.syncId.isNotBlank()) {
+      enqueueMutation(SessionMutation.Renamed(existing.syncId, clean))
+    }
   }
 
   suspend fun updateNotes(id: Long, notes: String?) {
-    dao.updateNotes(id, notes?.trim()?.takeIf { it.isNotEmpty() }, clock())
+    val clean = SessionSyncMapper.sanitizeNotes(notes)
+    val existing = dao.getById(id) ?: return
+    val nextUpdatedAt = maxOf(clock(), existing.updatedAt + 1L)
+    dao.updateNotes(id, clean, nextUpdatedAt)
+    if (existing.endedAt != null && existing.syncId.isNotBlank()) {
+      enqueueMutation(SessionMutation.NotesUpdated(existing.syncId, clean))
+    }
   }
 
   /**
    * Shifts a saved session's calibration offset to [newOffsetDb] (rounded to 0.1 dB within safe
-   * calibration bounds) and recomputes its NIOSH/OSHA dose from stored per-second A-weighted dBFS
-   * samples so all statistics remain consistent. Clears stale doses when no samples are present.
+   * calibration bounds) and recomputes its NIOSH/OSHA dose from stored A-weighted dBFS samples
+   * (scaling each entry cleanly when operating on a downsampled synced timeline).
    */
   suspend fun recalibrate(id: Long, newOffsetDb: Double): Boolean {
     if (!newOffsetDb.isFinite()) return false
@@ -98,22 +153,96 @@ class SessionRepository(
     val session = dao.getById(id) ?: return false
     val samples = dao.samples(id)
     val (niosh, osha) = if (samples.isNotEmpty() && !isRawDbfsSession(session.source, clampedOffset)) {
+      val secondsPerEntry = if (
+        session.durationSeconds > 0.0 && !hasCompleteLocalSamples(samples.size, session.durationSeconds)
+      ) {
+        session.durationSeconds / samples.size.toDouble()
+      } else {
+        1.0
+      }
       withContext(Dispatchers.Default) {
-        computeRecalibratedDoses(samples.map { it.eqA.toDouble() }, clampedOffset)
+        computeRecalibratedDoses(samples.map { it.eqA.toDouble() }, clampedOffset, secondsPerEntry = secondsPerEntry)
       }
     } else {
       null to null
     }
-    dao.recalibrate(id, clampedOffset, niosh, osha, clock())
+    val nextUpdatedAt = maxOf(clock(), session.updatedAt + 1L)
+    dao.recalibrate(id, clampedOffset, niosh, osha, nextUpdatedAt)
+    if (session.endedAt != null && session.syncId.isNotBlank()) {
+      enqueueMutation(SessionMutation.Recalibrated(session.syncId, clampedOffset, niosh, osha))
+    }
     return true
   }
 
-  suspend fun delete(id: Long) = dao.softDelete(id, clock())
+  suspend fun delete(id: Long) {
+    val existing = dao.getById(id)
+    dao.softDelete(id, clock())
+    if (existing != null && existing.endedAt != null && existing.syncId.isNotBlank()) {
+      enqueueMutation(SessionMutation.Deleted(listOf(existing.syncId)))
+    }
+  }
 
   suspend fun deleteMany(ids: Collection<Long>) {
     if (ids.isEmpty()) return
+    val syncIds = ids.mapNotNull { id ->
+      dao.getById(id)?.takeIf { it.endedAt != null && it.syncId.isNotBlank() }?.syncId
+    }
     val now = clock()
     ids.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> dao.softDeleteAll(chunk, now) }
+    if (syncIds.isNotEmpty()) {
+      enqueueMutation(SessionMutation.Deleted(syncIds))
+    }
+  }
+
+  /**
+   * Reconciles a remote synced session into Room without firing local mutation echo events.
+   * When a remote recalibration arrives on the originating device with full 1-second samples,
+   * recomputes exact NIOSH/OSHA doses locally so downsampled estimates never degrade precision.
+   */
+  suspend fun applyRemoteUpsert(
+    session: SessionEntity,
+    stats: List<SessionStatsEntity>,
+    samples: List<SampleEntity>,
+  ): Long? {
+    val existing = dao.getBySyncIdRaw(session.syncId)
+    val effectiveSession = if (existing != null && existing.deletedAt == null) {
+      val localSamples = dao.samples(existing.id)
+      val offsetChanged = abs(existing.offsetDb - session.offsetDb) > 1e-6
+      if (hasCompleteLocalSamples(localSamples.size, existing.durationSeconds)) {
+        if (isRawDbfsSession(existing.source, session.offsetDb)) {
+          session.copy(doseNiosh = null, doseOsha = null)
+        } else if (offsetChanged || existing.doseNiosh == null || existing.doseOsha == null) {
+          val (exactNiosh, exactOsha) = withContext(Dispatchers.Default) {
+            computeRecalibratedDoses(localSamples.map { it.eqA.toDouble() }, session.offsetDb, secondsPerEntry = 1.0)
+          }
+          session.copy(doseNiosh = exactNiosh, doseOsha = exactOsha)
+        } else {
+          // Keep full-precision originating doses when offset did not change.
+          session.copy(doseNiosh = existing.doseNiosh, doseOsha = existing.doseOsha)
+        }
+      } else {
+        session
+      }
+    } else {
+      session
+    }
+
+    val insertedId = dao.applyRemoteUpsert(effectiveSession, stats, samples, maxOf(clock(), lastAllocatedId.get() + 1L))
+    if (insertedId != null) {
+      lastAllocatedId.updateAndGet { prev -> maxOf(prev, insertedId) }
+    }
+    return insertedId
+  }
+
+  /** Applies a remote deletion tombstone cleanly without firing local mutation echo events. */
+  suspend fun applyRemoteDelete(syncId: String, deletedAt: Long = clock()) {
+    dao.applyRemoteDelete(syncId, deletedAt)
+  }
+
+  /** Removes only confirmed-synced finished sessions (invoked on `PampaAccount.onWiped` remote wipe). */
+  suspend fun deleteFinishedBySyncIds(syncIds: Collection<String>) {
+    if (syncIds.isEmpty()) return
+    syncIds.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> dao.deleteFinishedBySyncIds(chunk) }
   }
 
   /**
@@ -128,6 +257,8 @@ class SessionRepository(
     val normalized = batch.map { (session, stats, samples) ->
       Triple(
         session.copy(
+          name = SessionSyncMapper.sanitizeName(session.name),
+          notes = SessionSyncMapper.sanitizeNotes(session.notes),
           syncId = session.syncId.ifBlank { UUID.randomUUID().toString() },
           updatedAt = if (session.updatedAt > 0L) session.updatedAt else (session.endedAt ?: session.startedAt),
         ),
@@ -137,6 +268,7 @@ class SessionRepository(
     }
     val ids = dao.insertImportedBatch(normalized, maxOf(now, lastAllocatedId.get() + 1L))
     ids.maxOrNull()?.let { maxId -> lastAllocatedId.updateAndGet { prev -> maxOf(prev, maxId) } }
+    ids.forEach { id -> enqueueMutation(SessionMutation.Upserted(id)) }
     return ids
   }
 
@@ -187,6 +319,7 @@ class SessionRepository(
         )
       },
     )
+    enqueueMutation(SessionMutation.Upserted(session.id))
   }
 
   /**

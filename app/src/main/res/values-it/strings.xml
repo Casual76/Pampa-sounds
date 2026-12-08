@@ -373,4 +373,33 @@
   <string name="share_in_error_unsupported">File audio o CSV non supportato o vuoto.</string>
   <string name="source_imported_audio">File audio importato</string>
   <string name="source_imported_csv">Sessione CSV importata</string>
+
+  <!-- Fase 4: Account Pampa, Aspetto Condiviso e Sync Cifrata E2E -->
+  <string name="settings_section_account">Account Pampa</string>
+  <string name="settings_sync_title">Sincronizzazione cifrata</string>
+  <string name="settings_sync_syncing">Sincronizzazione in corso…</string>
+  <string name="settings_sync_last">Ultima sincronizzazione: %1$s</string>
+  <string name="settings_sync_ready">Tocca per sincronizzare le sessioni salvate</string>
+  <plurals name="settings_sync_pending">
+    <item quantity="one">%1$d modifica in attesa di sincronizzazione</item>
+    <item quantity="other">%1$d modifiche in attesa di sincronizzazione</item>
+  </plurals>
+  <string name="settings_sync_locked">Sblocca le chiavi in Pampa Store per sincronizzare</string>
+  <string name="settings_sync_needs_door">Verifica il tuo account in Pampa Store per attivare la sync</string>
+  <string name="settings_sync_no_e2e">Attiva la cifratura end-to-end in Pampa Store</string>
+  <string name="settings_sync_not_enabled">La sync si attiverà quando sarà abilitata in Pampa Store</string>
+  <string name="sync_conflict_title">Conflitto nelle note</string>
+  <plurals name="sync_conflict_banner_message">
+    <item quantity="one">Le note di %1$d sessione sono cambiate su più dispositivi. Scegli quale versione tenere.</item>
+    <item quantity="other">Le note di %1$d sessioni sono cambiate su più dispositivi. Scegli quali versioni tenere.</item>
+  </plurals>
+  <string name="sync_conflict_session_message">Le note di questa sessione sono cambiate su più dispositivi. Scegli quale versione tenere.</string>
+  <string name="sync_conflict_action">Risolvi conflitto</string>
+  <string name="sync_conflict_copy_suffix">copia</string>
+  <string name="sync_conflict_copy_created">Entrambe le versioni salvate come sessioni separate</string>
+  <string name="sync_device_this">Questo dispositivo</string>
+  <string name="sync_device_other">Altro dispositivo</string>
+  <string name="sync_device_other_numbered">Altro dispositivo %1$d</string>
+  <string name="session_synced_summary_notice">Grafico sincronizzato (punti campionati dal dispositivo di origine).</string>
+  <string name="account_menu_cd">Account Pampa</string>
 </resources>

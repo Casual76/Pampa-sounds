@@ -23,6 +23,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.revisions.FluidVersionChoiceSheet
+import dev.antigravity.fluidengine.sync.SyncResolution
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidExpandableSearch
@@ -31,6 +33,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabsSize
 import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
 import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidListDetailSizes
+import dev.antigravity.fluidengine.ui.fluid.FluidNotification
+import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchCategory
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchResultItem
@@ -39,6 +43,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSelect
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMark
 import dev.antigravity.fluidengine.ui.fluid.FluidSwipeAction
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidNotificationHostState
 import dev.antigravity.fluidengine.ui.fluid.asContextAction
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
@@ -57,6 +62,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.selectButton
 import dev.antigravity.fluidengine.ui.fluid.toolbar.selection
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
+import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
@@ -67,6 +73,7 @@ import dev.pampa.pampasounds.dsp.DoseCriterion
 import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.dbfsToSpl
 import dev.pampa.pampasounds.settings.MeterPreferences
+import dev.pampa.pampasounds.sync.SyncAvailability
 import dev.pampa.pampasounds.ui.MeterController
 import dev.pampa.pampasounds.ui.charts.LevelLineChart
 import dev.pampa.pampasounds.ui.charts.TimeLabel
@@ -218,6 +225,10 @@ private fun HistoryListPane(
 
   val prefs by container.meterSettings.preferences.collectAsStateWithLifecycle(initialValue = MeterPreferences())
   val sessions by container.sessions.observeFinished().collectAsStateWithLifecycle(initialValue = null)
+  val syncStatus by container.syncCoordinator.syncStatus.collectAsStateWithLifecycle()
+  val syncAvailability by container.syncCoordinator.availability.collectAsStateWithLifecycle()
+  val conflicts by container.syncCoordinator.conflicts.collectAsStateWithLifecycle()
+  val notifications = LocalFluidNotificationHostState.current
   val palette = rememberLevelPalette()
   val scope = rememberCoroutineScope()
 
@@ -229,6 +240,7 @@ private fun HistoryListPane(
   val selectionState = rememberFluidSelectionState<Long>()
   var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
   var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
+  var activeConflictKey by rememberSaveable { mutableStateOf<String?>(null) }
 
   val todayTitle = stringResource(R.string.date_today_title)
   val yesterdayTitle = stringResource(R.string.date_yesterday_title)
@@ -320,14 +332,35 @@ private fun HistoryListPane(
             onClick = { confirmBulkDelete = true },
           )
         }
-      } else if (!sessions.isNullOrEmpty()) {
-        selectButton(
-          onClick = { selecting = true },
-          label = selectionLabels.select,
-        )
+      } else {
+        if (syncAvailability == SyncAvailability.Ready) {
+          sync(
+            status = syncStatus,
+            onRetry = { container.appScope.launch { container.syncCoordinator.syncNow() } },
+          )
+        }
+        if (!sessions.isNullOrEmpty()) {
+          selectButton(
+            onClick = { selecting = true },
+            label = selectionLabels.select,
+          )
+        }
       }
     },
   ) {
+    if (conflicts.isNotEmpty()) {
+      item(key = "sync-conflicts") {
+        FluidInlineMessage(
+          title = stringResource(R.string.sync_conflict_title),
+          message = pluralStringResource(R.plurals.sync_conflict_banner_message, conflicts.size, conflicts.size),
+          tone = FluidTone.Warning,
+          action = stringResource(R.string.sync_conflict_action),
+          onClick = { activeConflictKey = conflicts.first().key },
+          glass = true,
+        )
+      }
+    }
+
     if (trace != null && trace.size >= 2) {
       item(key = "live-header") {
         FluidSectionHeader(
@@ -531,6 +564,57 @@ private fun HistoryListPane(
       },
     )
   }
+
+  val activeConflict = remember(activeConflictKey, conflicts) {
+    activeConflictKey?.let { k -> conflicts.firstOrNull { it.key == k } }
+  }
+  val thisDeviceLabel = stringResource(R.string.sync_device_this)
+  val otherDeviceLabel = stringResource(R.string.sync_device_other)
+  val otherDeviceNumberedTemplate = stringResource(R.string.sync_device_other_numbered)
+  val copySuffix = stringResource(R.string.sync_conflict_copy_suffix)
+  val copyCreatedTitle = stringResource(R.string.sync_conflict_title)
+  val copyCreatedMessage = stringResource(R.string.sync_conflict_copy_created)
+  val defaultSessionTitle = stringResource(R.string.session_default_title)
+  val activeChoice = remember(
+    activeConflict, thisDeviceLabel, otherDeviceLabel, otherDeviceNumberedTemplate, defaultSessionTitle, todayShort, yesterdayShort, locale,
+  ) {
+    activeConflict?.let { item ->
+      val fallback = item.startedAt?.let { formatSessionStart(it, todayShort, yesterdayShort, locale = locale) }
+        ?: defaultSessionTitle
+      item.toVersionChoice(
+        fallbackTitle = fallback,
+        thisDeviceLabel = thisDeviceLabel,
+        otherDeviceSingleLabel = otherDeviceLabel,
+        otherDeviceNumberedLabel = { n -> String.format(locale, otherDeviceNumberedTemplate, n) },
+      )
+    }
+  }
+  FluidVersionChoiceSheet(
+    choice = activeChoice,
+    onDecision = { decision ->
+      val item = activeConflict ?: return@FluidVersionChoiceSheet
+      scope.launch {
+        when (val res = container.syncCoordinator.resolveConflict(item, decision, copySuffix = copySuffix)) {
+          is SyncResolution.Resolved -> {
+            activeConflictKey = null
+            if (res.copies.isNotEmpty()) {
+              notifications?.show(
+                FluidNotification(
+                  id = "sync-conflict-copy",
+                  title = copyCreatedTitle,
+                  message = copyCreatedMessage,
+                  tone = FluidNotificationTone.Success,
+                ),
+              )
+            }
+          }
+          SyncResolution.NotFound -> activeConflictKey = null
+          is SyncResolution.Stale -> if (res.current == null) activeConflictKey = null
+        }
+      }
+    },
+    onDismissRequest = { activeConflictKey = null },
+  )
 }
 
 @Composable

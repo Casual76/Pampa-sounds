@@ -130,12 +130,19 @@ ksp {
 dependencies {
   implementation project(':dsp')
 
-  implementation project(':engine-ui')        // design system (porta con se' Compose e engine-foundation)
-  implementation project(':engine-storage')   // tema e aptica su DataStore
-  implementation project(':engine-update')    // aggiornamento in-app dal Pampa Store
-  implementation project(':engine-widget')    // widget Home Glance, vetrina e Quick Tile
-  implementation project(':engine-notify')    // Live Updates Android 16 e canali notifiche
-  implementation project(':engine-share-in')  // arrivi audio/CSV da altre app per analisi DSP
+  implementation project(':engine-ui')         // design system (porta con se' Compose e engine-foundation)
+  implementation project(':engine-storage')    // tema e aptica su DataStore
+  implementation project(':engine-update')     // aggiornamento in-app dal Pampa Store
+  implementation project(':engine-widget')     // widget Home Glance, vetrina e Quick Tile
+  implementation project(':engine-notify')     // Live Updates Android 16 e canali notifiche
+  implementation project(':engine-share-in')   // arrivi audio/CSV da altre app per analisi DSP
+  implementation project(':engine-account')    // Account Pampa, chiavi E2E e aspetto condiviso (F8.78)
+  implementation project(':engine-account-ui') // riga Account Pampa, avatar e voce di menu
+  implementation project(':engine-sync')       // motore sync cifrata offline-first (WorkManager)
+  implementation project(':engine-revisions')  // foglio di scelta tra versioni in conflitto
+
+  implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:${engine.serialization}"
+  implementation "androidx.work:work-runtime-ktx:${engine.work}"
 
   implementation "androidx.core:core-ktx:${engine.coreKtx}"
   implementation "androidx.activity:activity-compose:${engine.activityCompose}"

@@ -15,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import dev.antigravity.fluidengine.account.PampaAccount
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.notify.FluidNotify
 import dev.antigravity.fluidengine.ui.fluid.FluidLaunchOrigin
@@ -22,9 +24,11 @@ import dev.antigravity.fluidengine.ui.fluid.fluidFirstFrame
 import dev.antigravity.fluidengine.ui.glass.field.LocalFluidGlassMotionLight
 import dev.pampa.pampasounds.ui.AppRoot
 import dev.pampa.pampasounds.ui.theme.PampaSoundsTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Pending navigation command delivered via Quick Settings Tile, Widget, or Share-In analysis. */
 sealed interface LaunchCommand {
@@ -80,6 +84,13 @@ class MainActivity : ComponentActivity() {
           )
         }
       }
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    lifecycleScope.launch(Dispatchers.IO) {
+      runCatching { PampaAccount.refresh(applicationContext) }
     }
   }
 

@@ -21,13 +21,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.account.AccountState
+import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.account.ui.PampaAccountAction
+import dev.antigravity.fluidengine.account.ui.PampaAccountRow
+import dev.antigravity.fluidengine.account.ui.openPampaAccountAction
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
@@ -60,6 +67,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.ui.theme.FluidSyncIndicator
 import dev.antigravity.fluidengine.widget.FluidQuickTileCard
 import dev.antigravity.fluidengine.widget.FluidQuickTileOffer
 import dev.antigravity.fluidengine.widget.FluidWidgetEntry
@@ -76,9 +84,11 @@ import dev.pampa.pampasounds.dsp.FrequencyWeighting
 import dev.pampa.pampasounds.dsp.TimeWeighting
 import dev.pampa.pampasounds.dsp.dbfsToSpl
 import dev.pampa.pampasounds.settings.MeterPreferences
+import dev.pampa.pampasounds.sync.SyncAvailability
 import dev.pampa.pampasounds.tile.MeterTileService
 import dev.pampa.pampasounds.ui.LocalSoundsConfirmation
 import dev.pampa.pampasounds.ui.format.formatDb
+import dev.pampa.pampasounds.ui.format.formatSessionStart
 import dev.pampa.pampasounds.ui.format.labelRes
 import dev.pampa.pampasounds.ui.format.shortLabel
 import dev.pampa.pampasounds.ui.theme.PampaSoundsBrand
@@ -142,6 +152,9 @@ fun SettingsScreen(container: AppContainer) {
   )
   val context = LocalContext.current
   val appContext = remember(context) { context.applicationContext }
+  val accountState by remember(appContext) { PampaAccount.state(appContext) }.collectAsStateWithLifecycle()
+  val syncStatus by container.syncCoordinator.syncStatus.collectAsStateWithLifecycle()
+  val syncAvailability by container.syncCoordinator.availability.collectAsStateWithLifecycle()
   val language = fluidLanguage()
   val appName = stringResource(R.string.app_name)
   val widgetTitle = stringResource(R.string.widget_sounds_title)
@@ -180,6 +193,58 @@ fun SettingsScreen(container: AppContainer) {
     subtitle = stringResource(R.string.settings_subtitle),
     ambient = remember { FluidAmbient(tone = FluidHeroTone.Tertiary) },
   ) {
+    item(key = "account-header") {
+      FluidSectionHeader(title = stringResource(R.string.settings_section_account))
+    }
+    item(key = "account") {
+      FluidListGroup(glass = true) {
+        PampaAccountRow()
+        if (accountState is AccountState.SignedIn) {
+          FluidListDivider()
+          when (syncAvailability) {
+            SyncAvailability.Ready -> {
+              val lastSyncAt = syncStatus.lastSuccessfulSyncEpochMillis
+              val syncSubtitle = when {
+                syncStatus.state == SyncState.SYNCING -> stringResource(R.string.settings_sync_syncing)
+                !syncStatus.message.isNullOrBlank() -> syncStatus.message!!
+                syncStatus.pending > 0 -> pluralStringResource(R.plurals.settings_sync_pending, syncStatus.pending, syncStatus.pending)
+                lastSyncAt != null -> stringResource(R.string.settings_sync_last, formatSessionStart(lastSyncAt))
+                else -> stringResource(R.string.settings_sync_ready)
+              }
+              FluidListRow(
+                title = stringResource(R.string.settings_sync_title),
+                subtitle = syncSubtitle,
+                badge = { FluidSyncIndicator(syncStatus) },
+                onClick = { scope.launch { container.syncCoordinator.syncNow() } },
+                disclosure = false,
+              )
+            }
+            SyncAvailability.Locked, SyncAvailability.NeedsDoor, SyncAvailability.NoE2e -> {
+              val reason = when (syncAvailability) {
+                SyncAvailability.Locked -> stringResource(R.string.settings_sync_locked)
+                SyncAvailability.NeedsDoor -> stringResource(R.string.settings_sync_needs_door)
+                else -> stringResource(R.string.settings_sync_no_e2e)
+              }
+              FluidListRow(
+                title = stringResource(R.string.settings_sync_title),
+                subtitle = reason,
+                onClick = { openPampaAccountAction(context, PampaAccountAction.OPEN_ACCOUNT) },
+              )
+            }
+            SyncAvailability.NotEnabledYet -> {
+              FluidListRow(
+                title = stringResource(R.string.settings_sync_title),
+                subtitle = stringResource(R.string.settings_sync_not_enabled),
+                onClick = { scope.launch { container.syncCoordinator.syncNow() } },
+                disclosure = false,
+              )
+            }
+            SyncAvailability.SignedOut -> Unit
+          }
+        }
+      }
+    }
+
     item(key = "calibration-header") {
       FluidSectionHeader(
         title = stringResource(R.string.settings_section_calibration),
@@ -404,7 +469,7 @@ fun SettingsScreen(container: AppContainer) {
         )
       }
     }
-    fluidLicensesSection()
+    fluidLicensesSection(glass = true)
   }
 
   if (calibrating) {

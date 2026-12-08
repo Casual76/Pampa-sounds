@@ -373,4 +373,33 @@
   <string name="share_in_error_unsupported">Unsupported or empty audio/CSV file.</string>
   <string name="source_imported_audio">Imported audio file</string>
   <string name="source_imported_csv">Imported CSV session</string>
+
+  <!-- Phase 4: Pampa Account, Shared Appearance & E2E Encrypted Sync -->
+  <string name="settings_section_account">Pampa Account</string>
+  <string name="settings_sync_title">Encrypted session sync</string>
+  <string name="settings_sync_syncing">Syncing sessions…</string>
+  <string name="settings_sync_last">Last synced %1$s</string>
+  <string name="settings_sync_ready">Tap to sync your saved sessions</string>
+  <plurals name="settings_sync_pending">
+    <item quantity="one">%1$d change waiting to sync</item>
+    <item quantity="other">%1$d changes waiting to sync</item>
+  </plurals>
+  <string name="settings_sync_locked">Unlock device keys in Pampa Store to sync</string>
+  <string name="settings_sync_needs_door">Verify your account in Pampa Store to enable sync</string>
+  <string name="settings_sync_no_e2e">Set up encrypted sync in Pampa Store</string>
+  <string name="settings_sync_not_enabled">Sync will activate once enabled in Pampa Store</string>
+  <string name="sync_conflict_title">Session notes conflict</string>
+  <plurals name="sync_conflict_banner_message">
+    <item quantity="one">Notes for %1$d session changed on multiple devices. Review and choose which version to keep.</item>
+    <item quantity="other">Notes for %1$d sessions changed on multiple devices. Review and choose which versions to keep.</item>
+  </plurals>
+  <string name="sync_conflict_session_message">Notes for this session changed on multiple devices. Choose which version to keep.</string>
+  <string name="sync_conflict_action">Resolve conflict</string>
+  <string name="sync_conflict_copy_suffix">copy</string>
+  <string name="sync_conflict_copy_created">Both versions saved as separate sessions</string>
+  <string name="sync_device_this">This device</string>
+  <string name="sync_device_other">Other device</string>
+  <string name="sync_device_other_numbered">Other device %1$d</string>
+  <string name="session_synced_summary_notice">Synced summary timeline (sampled points from original device).</string>
+  <string name="account_menu_cd">Pampa Account</string>
 </resources>

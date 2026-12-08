@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.revisions.FluidVersionChoiceSheet
+import dev.antigravity.fluidengine.sync.SyncResolution
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
@@ -59,6 +61,7 @@ import dev.antigravity.fluidengine.ui.fluid.output.FluidOutputTooLargeException
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareSheet
 import dev.antigravity.fluidengine.ui.theme.FluidCard
+import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
@@ -71,6 +74,7 @@ import dev.pampa.pampasounds.data.SampleEntity
 import dev.pampa.pampasounds.data.SessionDetail
 import dev.pampa.pampasounds.data.SessionRepository
 import dev.pampa.pampasounds.data.bands
+import dev.pampa.pampasounds.data.hasCompleteLocalSamples
 import dev.pampa.pampasounds.data.levels
 import dev.pampa.pampasounds.dsp.Calibration
 import dev.pampa.pampasounds.dsp.DoseCriterion
@@ -79,6 +83,7 @@ import dev.pampa.pampasounds.dsp.NoiseDose
 import dev.pampa.pampasounds.dsp.ThirdOctave
 import dev.pampa.pampasounds.dsp.dbfsToSpl
 import dev.pampa.pampasounds.settings.MeterPreferences
+import dev.pampa.pampasounds.sync.SessionSyncMapper
 import dev.pampa.pampasounds.ui.LocalSoundsConfirmation
 import dev.pampa.pampasounds.ui.charts.BandChart
 import dev.pampa.pampasounds.ui.charts.LevelLineChart
@@ -119,6 +124,7 @@ fun SessionScreen(
   val detail by remember(sessionId) { container.sessions.observeDetail(sessionId) }
     .collectAsStateWithLifecycle(initialValue = null)
   val prefs by container.meterSettings.preferences.collectAsStateWithLifecycle(initialValue = MeterPreferences())
+  val allConflicts by container.syncCoordinator.conflicts.collectAsStateWithLifecycle()
   val samples by produceState<List<SampleEntity>?>(initialValue = null, sessionId) {
     value = container.sessions.samples(sessionId)
   }
@@ -134,9 +140,14 @@ fun SessionScreen(
   var recalibrating by rememberSaveable { mutableStateOf(false) }
   var showExportSheet by rememberSaveable { mutableStateOf(false) }
   var confirmDelete by rememberSaveable { mutableStateOf(false) }
+  var resolvingConflict by rememberSaveable { mutableStateOf(false) }
   var shareItem by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf(null) }
 
   val current = detail
+  val sessionConflict = remember(current?.session?.syncId, allConflicts) {
+    val syncId = current?.session?.syncId?.takeIf { it.isNotBlank() } ?: return@remember null
+    allConflicts.firstOrNull { it.syncId == syncId }
+  }
   val formattedStart = current?.session?.let { formatSessionStart(it.startedAt) }
   val title = current?.session?.name ?: formattedStart ?: stringResource(R.string.session_default_title)
   val exportFailedTitle = stringResource(R.string.session_export_failed_title)
@@ -212,7 +223,18 @@ fun SessionScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          else -> SessionChart(rows, weighting, offset, current.session.startedAt, palette, isRawDbfs)
+          else -> {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              SessionChart(rows, weighting, offset, current.session.startedAt, palette, isRawDbfs)
+              if (!hasCompleteLocalSamples(rows.size, current.session.durationSeconds)) {
+                Text(
+                  text = stringResource(R.string.session_synced_summary_notice),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
         }
       }
     }
@@ -266,6 +288,18 @@ fun SessionScreen(
     }
 
     item(key = "notes-header") { FluidSectionHeader(title = stringResource(R.string.session_section_notes)) }
+    if (sessionConflict != null) {
+      item(key = "notes-conflict") {
+        FluidInlineMessage(
+          title = stringResource(R.string.sync_conflict_title),
+          message = stringResource(R.string.sync_conflict_session_message),
+          tone = FluidTone.Warning,
+          action = stringResource(R.string.sync_conflict_action),
+          onClick = { resolvingConflict = true },
+          glass = true,
+        )
+      }
+    }
     item(key = "notes") {
       val notesText = current.session.notes
       FluidListGroup(glass = true) {
@@ -325,7 +359,7 @@ fun SessionScreen(
       onDismissRequest = { renaming = false },
       onConfirm = { name ->
         renaming = false
-        scope.launch { container.sessions.rename(sessionId, name) }
+        container.appScope.launch { container.sessions.rename(sessionId, name) }
       },
       initialValue = current.session.name.orEmpty(),
       placeholder = formattedStart.orEmpty(),
@@ -339,7 +373,7 @@ fun SessionScreen(
       onDismiss = { editingNotes = false },
       onSave = { updated ->
         editingNotes = false
-        scope.launch { container.sessions.updateNotes(sessionId, updated) }
+        container.appScope.launch { container.sessions.updateNotes(sessionId, updated) }
       },
     )
   }
@@ -354,7 +388,7 @@ fun SessionScreen(
       onDismiss = { recalibrating = false },
       onConfirm = { newOffset ->
         recalibrating = false
-        scope.launch {
+        container.appScope.launch {
           if (container.sessions.recalibrate(sessionId, newOffset)) {
             confirmation?.show(
               title = recalibratedDoneLabel,
@@ -415,6 +449,53 @@ fun SessionScreen(
       },
     )
   }
+
+  val thisDeviceLabel = stringResource(R.string.sync_device_this)
+  val otherDeviceLabel = stringResource(R.string.sync_device_other)
+  val otherDeviceNumberedTemplate = stringResource(R.string.sync_device_other_numbered)
+  val copySuffix = stringResource(R.string.sync_conflict_copy_suffix)
+  val copyCreatedTitle = stringResource(R.string.sync_conflict_title)
+  val copyCreatedMessage = stringResource(R.string.sync_conflict_copy_created)
+  val conflictChoice = remember(
+    resolvingConflict, sessionConflict, title, thisDeviceLabel, otherDeviceLabel, otherDeviceNumberedTemplate, locale,
+  ) {
+    if (resolvingConflict && sessionConflict != null) {
+      sessionConflict.toVersionChoice(
+        fallbackTitle = title,
+        thisDeviceLabel = thisDeviceLabel,
+        otherDeviceSingleLabel = otherDeviceLabel,
+        otherDeviceNumberedLabel = { n -> String.format(locale, otherDeviceNumberedTemplate, n) },
+      )
+    } else {
+      null
+    }
+  }
+  FluidVersionChoiceSheet(
+    choice = conflictChoice,
+    onDecision = { decision ->
+      val item = sessionConflict ?: return@FluidVersionChoiceSheet
+      scope.launch {
+        when (val res = container.syncCoordinator.resolveConflict(item, decision, copySuffix = copySuffix)) {
+          is SyncResolution.Resolved -> {
+            resolvingConflict = false
+            if (res.copies.isNotEmpty()) {
+              notifications?.show(
+                FluidNotification(
+                  id = "sync-conflict-copy",
+                  title = copyCreatedTitle,
+                  message = copyCreatedMessage,
+                  tone = FluidNotificationTone.Success,
+                ),
+              )
+            }
+          }
+          SyncResolution.NotFound -> resolvingConflict = false
+          is SyncResolution.Stale -> if (res.current == null) resolvingConflict = false
+        }
+      }
+    },
+    onDismissRequest = { resolvingConflict = false },
+  )
 }
 
 @Composable
@@ -423,7 +504,7 @@ private fun NotesDialog(
   onDismiss: () -> Unit,
   onSave: (String) -> Unit,
 ) {
-  var text by rememberSaveable(initialNotes) { mutableStateOf(initialNotes) }
+  var text by rememberSaveable(initialNotes) { mutableStateOf(initialNotes.take(SessionSyncMapper.MAX_NOTES_CHARS)) }
   FluidAlert(
     onDismissRequest = onDismiss,
     title = stringResource(R.string.session_section_notes),
@@ -434,7 +515,7 @@ private fun NotesDialog(
   ) {
     FluidTextField(
       value = text,
-      onValueChange = { text = it },
+      onValueChange = { text = it.take(SessionSyncMapper.MAX_NOTES_CHARS) },
       placeholder = stringResource(R.string.session_notes_placeholder),
       singleLine = false,
       minLines = 3,

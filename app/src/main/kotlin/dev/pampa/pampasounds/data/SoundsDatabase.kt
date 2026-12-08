@@ -46,8 +46,17 @@ interface SessionDao {
   @Query("SELECT * FROM sessions WHERE id = :id AND deletedAt IS NULL")
   suspend fun getById(id: Long): SessionEntity?
 
+  @Query("SELECT * FROM sessions WHERE syncId = :syncId LIMIT 1")
+  suspend fun getBySyncIdRaw(syncId: String): SessionEntity?
+
+  @Query("SELECT * FROM sessions WHERE endedAt IS NOT NULL")
+  suspend fun allFinishedRaw(): List<SessionEntity>
+
   @Query("SELECT * FROM session_stats WHERE sessionId = :id ORDER BY weighting")
   fun observeStats(id: Long): Flow<List<SessionStatsEntity>>
+
+  @Query("SELECT * FROM session_stats WHERE sessionId = :id ORDER BY weighting")
+  suspend fun statsFor(id: Long): List<SessionStatsEntity>
 
   @Query("SELECT * FROM samples WHERE sessionId = :id ORDER BY second")
   suspend fun samples(id: Long): List<SampleEntity>
@@ -143,6 +152,89 @@ interface SessionDao {
     }
     return allocated
   }
+
+  @Query(
+    """
+    UPDATE sessions
+    SET endedAt = :endedAt, name = :name, notes = :notes, offsetDb = :offsetDb,
+        durationSeconds = :durationSeconds, peakDbfs = :peakDbfs,
+        doseNiosh = :doseNiosh, doseOsha = :doseOsha, bandsDbfs = :bandsDbfs,
+        updatedAt = :updatedAt
+    WHERE id = :id AND deletedAt IS NULL
+    """,
+  )
+  suspend fun updateFromSync(
+    id: Long,
+    endedAt: Long?,
+    name: String?,
+    notes: String?,
+    offsetDb: Double,
+    durationSeconds: Double,
+    peakDbfs: Double?,
+    doseNiosh: Double?,
+    doseOsha: Double?,
+    bandsDbfs: String?,
+    updatedAt: Long,
+  )
+
+  /**
+   * Reconciles a decrypted remote session into Room:
+   * - Never resurrects a locally tombstoned session (deletion is final in `engine-sync`).
+   * - Never overwrites existing full-resolution 1-second local samples with a compact synced snapshot.
+   * - Allocates a strictly non-colliding ID for newly arriving remote sessions.
+   */
+  @Transaction
+  suspend fun applyRemoteUpsert(
+    session: SessionEntity,
+    stats: List<SessionStatsEntity>,
+    samples: List<SampleEntity>,
+    nowMillis: Long,
+  ): Long? {
+    val existing = getBySyncIdRaw(session.syncId)
+    if (existing != null) {
+      if (existing.deletedAt != null) return null
+      updateFromSync(
+        id = existing.id,
+        endedAt = session.endedAt,
+        name = session.name,
+        notes = session.notes,
+        offsetDb = session.offsetDb,
+        durationSeconds = session.durationSeconds,
+        peakDbfs = session.peakDbfs,
+        doseNiosh = session.doseNiosh,
+        doseOsha = session.doseOsha,
+        bandsDbfs = session.bandsDbfs,
+        updatedAt = session.updatedAt,
+      )
+      if (stats.isNotEmpty() && statsFor(existing.id).isEmpty()) {
+        upsertStats(stats.map { it.copy(sessionId = existing.id) })
+      }
+      if (samples.isNotEmpty() && sampleCount(existing.id) == 0) {
+        insertSamplesStrict(samples.map { it.copy(sessionId = existing.id) })
+      }
+      return existing.id
+    }
+    val id = maxOf(session.startedAt.coerceAtLeast(1L), nowMillis, maxSessionId() + 1L)
+    insertSessionStrict(session.copy(id = id, deletedAt = null))
+    if (stats.isNotEmpty()) insertStatsStrict(stats.map { it.copy(sessionId = id) })
+    if (samples.isNotEmpty()) insertSamplesStrict(samples.map { it.copy(sessionId = id) })
+    return id
+  }
+
+  /** Applies a remote deletion tombstone cleanly to any alive local row matching [syncId]. */
+  @Transaction
+  suspend fun applyRemoteDelete(syncId: String, deletedAt: Long) {
+    val existing = getBySyncIdRaw(syncId) ?: return
+    if (existing.deletedAt == null) {
+      markDeleted(existing.id, deletedAt)
+      deleteSamplesFor(existing.id)
+      deleteStatsFor(existing.id)
+    }
+  }
+
+  /** Deletes only confirmed-synced finished sessions (never live recordings or unsynced local sessions). */
+  @Query("DELETE FROM sessions WHERE endedAt IS NOT NULL AND syncId IN (:syncIds)")
+  suspend fun deleteFinishedBySyncIds(syncIds: List<String>)
 
   /** Permanently deletes an aborted short recording that was never finished. */
   @Query("DELETE FROM sessions WHERE id = :id")

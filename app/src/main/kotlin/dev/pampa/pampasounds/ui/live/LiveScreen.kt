@@ -17,10 +17,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.account.ui.PampaAccountAvatar
+import dev.antigravity.fluidengine.account.ui.rememberPampaAccountMenuAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
@@ -30,6 +34,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnSection
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGauge
 import dev.antigravity.fluidengine.ui.fluid.FluidGaugeStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGaugeThreshold
@@ -52,8 +57,11 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.GraphicEq
 import dev.antigravity.fluidengine.ui.fluid.icons.Info
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
+import dev.antigravity.fluidengine.ui.fluid.icons.Settings
 import dev.antigravity.fluidengine.ui.fluid.icons.Stop
 import dev.antigravity.fluidengine.ui.fluid.icons.Tune
+import dev.antigravity.fluidengine.ui.fluid.FluidMenuActions
+import dev.antigravity.fluidengine.ui.fluid.FluidMenuOpensOn
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
@@ -149,6 +157,12 @@ fun LiveScreen(
   var showInfo by remember { mutableStateOf(false) }
 
   val timeLabel = stringResource(prefs.timeWeighting.labelRes())
+  val context = LocalContext.current
+  val appContext = remember(context) { context.applicationContext }
+  val accountState by remember(appContext) { PampaAccount.state(appContext) }.collectAsStateWithLifecycle()
+  val accountMenuAction = rememberPampaAccountMenuAction()
+  val accountMenuCd = stringResource(R.string.account_menu_cd)
+  val settingsTabLabel = stringResource(R.string.tab_settings)
 
   FluidScreen(
     title = stringResource(R.string.live_title),
@@ -156,6 +170,28 @@ fun LiveScreen(
     contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
     metrics = metrics,
     ambient = remember { FluidAmbient(tone = FluidHeroTone.Primary) },
+    toolbar = {
+      item(
+        id = "account",
+        label = accountMenuCd,
+        opensOn = FluidMenuOpensOn.Tap,
+        menu = {
+          FluidMenuActions {
+            listOf(
+              accountMenuAction(),
+              FluidContextAction(
+                label = settingsTabLabel,
+                icon = FluidIcons.Settings,
+                startsSection = true,
+                onClick = { onOpenTab(SoundsTab.Settings) },
+              ),
+            )
+          }
+        },
+      ) {
+        PampaAccountAvatar(state = accountState)
+      }
+    },
   ) {
     noticeItem(chrome, meter)
 
