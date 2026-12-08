@@ -2,12 +2,18 @@
   "app": {
     "id": "pampa-sounds",
     "name": "Pampa Sounds",
-    "description": "Un fonometro per la stanza: livello in dB(A/C/Z) con Fast e Slow, spettro e spettrogramma, storico delle misure anche a schermo spento, dose di esposizione NIOSH/OSHA ed export CSV.",
+    "description": "Fonometro Android su Fluid Engine 4.0: misura in dB(A/C/Z) Fast/Slow con indicatore ad arco, spettro FFT e 1/3 d'ottava con cascata, storico 2-pane, dose NIOSH/OSHA, analisi file audio/CSV, export PDF/Immagine/CSV, widget Glance, Quick Tile e sync E2E Account Pampa.",
     "packageName": "dev.pampa.pampasounds",
     "iconUrl": "https://raw.githubusercontent.com/Casual76/Pampa-sounds/main/store/icon.png",
     "category": "Strumenti",
     "developer": "Antigravity",
-    "screenshots": [],
+    "screenshots": [
+      "https://raw.githubusercontent.com/Casual76/Pampa-sounds/main/docs/screenshots/live-dark.png",
+      "https://raw.githubusercontent.com/Casual76/Pampa-sounds/main/docs/screenshots/spectrum-dark.png",
+      "https://raw.githubusercontent.com/Casual76/Pampa-sounds/main/docs/screenshots/history-2pane-light.png",
+      "https://raw.githubusercontent.com/Casual76/Pampa-sounds/main/docs/screenshots/export-sheet-light.png",
+      "https://raw.githubusercontent.com/Casual76/Pampa-sounds/main/docs/screenshots/settings-widget-light.png"
+    ],
     "repository": {
       "repoOwner": "Casual76",
       "repoName": "Pampa-sounds",
