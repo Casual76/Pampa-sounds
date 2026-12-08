@@ -115,6 +115,39 @@ interface SessionDao {
   @Query("DELETE FROM session_stats WHERE sessionId IN (:ids)")
   suspend fun deleteStatsForAll(ids: List<Long>)
 
+  /** Atomically renames an alive session with strictly monotonic `updatedAt` and returns the committed revision (or null). */
+  @Transaction
+  suspend fun renameMonotonic(id: Long, name: String?, nowMillis: Long): Long? {
+    val existing = getById(id) ?: return null
+    val nextUpdatedAt = maxOf(nowMillis, existing.updatedAt + 1L)
+    rename(id, name, nextUpdatedAt)
+    return nextUpdatedAt
+  }
+
+  /** Atomically updates notes on an alive session with strictly monotonic `updatedAt` and returns the committed revision. */
+  @Transaction
+  suspend fun updateNotesMonotonic(id: Long, notes: String?, nowMillis: Long): Long? {
+    val existing = getById(id) ?: return null
+    val nextUpdatedAt = maxOf(nowMillis, existing.updatedAt + 1L)
+    updateNotes(id, notes, nextUpdatedAt)
+    return nextUpdatedAt
+  }
+
+  /** Atomically recalibrates an alive session with strictly monotonic `updatedAt` and returns the committed revision. */
+  @Transaction
+  suspend fun recalibrateMonotonic(
+    id: Long,
+    offsetDb: Double,
+    doseNiosh: Double?,
+    doseOsha: Double?,
+    nowMillis: Long,
+  ): Long? {
+    val existing = getById(id) ?: return null
+    val nextUpdatedAt = maxOf(nowMillis, existing.updatedAt + 1L)
+    recalibrate(id, offsetDb, doseNiosh, doseOsha, nextUpdatedAt)
+    return nextUpdatedAt
+  }
+
   /** Soft-deletes a session (keeping tombstone metadata for E2E sync) and reclaims sample/stat storage. */
   @Transaction
   suspend fun softDelete(id: Long, deletedAt: Long) {
@@ -180,6 +213,8 @@ interface SessionDao {
   /**
    * Reconciles a decrypted remote session into Room:
    * - Never resurrects a locally tombstoned session (deletion is final in `engine-sync`).
+   * - Enforces optimistic concurrency via [expectedUpdatedAt]: if a concurrent local edit updated the
+   *   row between reconcile's read and this transaction, returns `null` without overwriting it.
    * - Never overwrites existing full-resolution 1-second local samples with a compact synced snapshot.
    * - Allocates a strictly non-colliding ID for newly arriving remote sessions.
    */
@@ -189,10 +224,13 @@ interface SessionDao {
     stats: List<SessionStatsEntity>,
     samples: List<SampleEntity>,
     nowMillis: Long,
+    expectedUpdatedAt: Long? = null,
   ): Long? {
     val existing = getBySyncIdRaw(session.syncId)
     if (existing != null) {
       if (existing.deletedAt != null) return null
+      if (expectedUpdatedAt != null && existing.updatedAt != expectedUpdatedAt) return null
+      val nextUpdatedAt = maxOf(session.updatedAt, existing.updatedAt + 1L)
       updateFromSync(
         id = existing.id,
         endedAt = session.endedAt,
@@ -204,7 +242,7 @@ interface SessionDao {
         doseNiosh = session.doseNiosh,
         doseOsha = session.doseOsha,
         bandsDbfs = session.bandsDbfs,
-        updatedAt = session.updatedAt,
+        updatedAt = nextUpdatedAt,
       )
       if (stats.isNotEmpty() && statsFor(existing.id).isEmpty()) {
         upsertStats(stats.map { it.copy(sessionId = existing.id) })

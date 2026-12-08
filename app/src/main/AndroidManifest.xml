@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
   <!-- Il microfono, e il permesso di tenerlo aperto a schermo spento dentro un servizio. -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -17,6 +18,8 @@
   <application
       android:name=".PampaSoundsApp"
       android:allowBackup="false"
+      android:dataExtractionRules="@xml/data_extraction_rules"
+      android:fullBackupContent="@xml/backup_rules"
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher_round"
       android:label="@string/app_name"
@@ -27,6 +30,8 @@
         android:name=".MainActivity"
         android:exported="true"
         android:launchMode="singleTop"
+        android:enableOnBackInvokedCallback="true"
+        tools:targetApi="33"
         android:windowSoftInputMode="adjustResize"
         android:theme="@style/Theme.PampaSounds">
       <intent-filter>
@@ -58,7 +63,7 @@
     <!-- Glance Home-screen widget showing live or latest calibrated sound level. -->
     <receiver
         android:name=".widget.SoundsWidgetReceiver"
-        android:exported="true"
+        android:exported="false"
         android:label="@string/widget_sounds_title">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

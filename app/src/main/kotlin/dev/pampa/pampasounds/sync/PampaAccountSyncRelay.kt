@@ -1,6 +1,7 @@
 package dev.pampa.pampasounds.sync
 
 import android.content.Context
+import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
 import dev.antigravity.fluidengine.account.TokenResult
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
@@ -136,7 +137,20 @@ class PampaAccountSyncRelay(
   private val tokenProvider: suspend () -> TokenResult,
   private val transport: SyncHttpTransport = UrlConnectionSyncHttp,
   private val clock: () -> Long = System::currentTimeMillis,
+  private val accountIdProvider: () -> String? = { null },
+  private val expectedAccountId: String? = null,
+  private val isActive: () -> Boolean = { true },
+  private val onConfirmedIds: (Set<String>) -> Unit = {},
 ) : SyncSnapshotRelay {
+
+  private fun verifyAccountBound() {
+    if (!isActive()) {
+      throw SyncRelayException(SyncFailure.Rejected("handle_closed", "Sync handle invalidated"))
+    }
+    if (expectedAccountId != null && accountIdProvider() != expectedAccountId) {
+      throw SyncRelayException(SyncFailure.Rejected("account_changed", "Account changed during sync"))
+    }
+  }
 
   override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
     readPage(space, since, limit, rescan = false)
@@ -145,8 +159,10 @@ class PampaAccountSyncRelay(
     readPage(space, since, limit, rescan = true)
 
   private suspend fun readPage(space: SyncSpaceId, since: Long, limit: Int, rescan: Boolean): SyncPullResult = guard {
+    verifyAccountBound()
     val collection = validateCollection(space.value)
     val token = requireBearerToken()
+    verifyAccountBound()
     val query = "since=$since&limit=$limit" + if (rescan) "&rescan=1" else ""
     val resp = callJson("GET", "/v1/sync/$collection?$query", token = token)
     val serverTime = resp.serverTimeMillis ?: clock()
@@ -155,6 +171,8 @@ class PampaAccountSyncRelay(
       return@guard SyncPullResult.CursorExpired(serverTime)
     }
     val rows = body.array("records").map(::parseRemoteRow)
+    val confirmed = rows.filter { !it.deleted }.mapTo(HashSet()) { it.recordId }
+    if (confirmed.isNotEmpty()) onConfirmedIds(confirmed)
     val next = body.number("next")
     val checkpoint = maxOf(body.number("checkpoint") ?: since, rows.maxOfOrNull { it.seq } ?: since)
     SyncPullResult.Rows(
@@ -166,8 +184,10 @@ class PampaAccountSyncRelay(
   }
 
   override suspend fun push(space: SyncSpaceId, batch: SyncPushBatch): SyncPushResult = guard {
+    verifyAccountBound()
     val collection = validateCollection(space.value)
     val token = requireBearerToken()
+    verifyAccountBound()
     val bodyJson = buildJsonObject {
       putJsonArray("changes") {
         for (c in batch.changes) {
@@ -205,6 +225,15 @@ class PampaAccountSyncRelay(
       }
     val accepted = parseAccepted("accepted") + parseAccepted("applied")
     val conflicts = (body["conflicts"] as? JsonArray).orEmpty().map(::parseRemoteRow)
+    val confirmed = HashSet<String>()
+    val deletedIds = batch.changes.filter { it.deleted }.mapTo(HashSet()) { it.recordId }
+    for (a in accepted) {
+      if (a.recordId !in deletedIds) confirmed += a.recordId
+    }
+    for (c in conflicts) {
+      if (!c.deleted) confirmed += c.recordId
+    }
+    if (confirmed.isNotEmpty()) onConfirmedIds(confirmed)
     SyncPushResult(
       accepted = accepted,
       conflicts = conflicts,
@@ -321,11 +350,20 @@ class PampaAccountSyncRelay(
     private const val HEADER_IDEMPOTENCY_KEY = "idempotency-key"
     private val COLLECTION_REGEX = Regex("[a-z0-9][a-z0-9._-]{0,63}")
 
-    fun forContext(context: Context): PampaAccountSyncRelay {
+    fun forAccount(
+      context: Context,
+      expectedAccountId: String,
+      isActive: () -> Boolean,
+      onConfirmedIds: (Set<String>) -> Unit = {},
+    ): PampaAccountSyncRelay {
       val app = context.applicationContext
       return PampaAccountSyncRelay(
         baseUrl = DEFAULT_BASE_URL,
         tokenProvider = { PampaAccount.token(app, AUDIENCE_SYNC, setOf(SCOPE_SYNC_DATA)) },
+        accountIdProvider = { (PampaAccount.state(app).value as? AccountState.SignedIn)?.profile?.id },
+        expectedAccountId = expectedAccountId,
+        isActive = isActive,
+        onConfirmedIds = onConfirmedIds,
       )
     }
   }

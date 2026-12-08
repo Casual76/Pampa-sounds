@@ -33,6 +33,8 @@ class PampaAccountSyncSealer(
   private val appKeyProvider: suspend () -> AppKeyResult,
   private val refreshAccount: suspend () -> Unit = {},
   private val elapsedMillis: () -> Long = { SystemClock.elapsedRealtime() },
+  private val expectedAccountId: String? = null,
+  private val isActive: () -> Boolean = { true },
 ) : SyncSealer {
 
   private class CachedKeys(
@@ -64,8 +66,13 @@ class PampaAccountSyncSealer(
   }
 
   private suspend fun fetchAccountAndKeys(requiredEpoch: Int? = null): Pair<String, AppKeyResult.Ok> {
+    if (!isActive()) throw SyncSealException("Sync account handle was invalidated")
     val beforeId = accountIdProvider()?.takeIf { it.isNotBlank() }
       ?: throw SyncSealException("Pampa Account is not signed in")
+    if (expectedAccountId != null && beforeId != expectedAccountId) {
+      reset()
+      throw SyncSealException("Pampa Account mismatch for bound sync handle")
+    }
     ensureAccountScope(beforeId)
 
     val now = elapsedMillis()
@@ -89,10 +96,14 @@ class PampaAccountSyncSealer(
       AppKeyResult.NotAllowed -> throw SyncSealException("Sync key access is not enabled for this app")
     }
 
-    // Re-read accountId after IPC to prevent sealing with A's AAD and B's key across an account switch.
+    // Re-read handle active flag and accountId after IPC to prevent sealing with A's AAD and B's key.
+    if (!isActive()) {
+      reset()
+      throw SyncSealException("Sync account handle invalidated during key fetch")
+    }
     val afterId = accountIdProvider()?.takeIf { it.isNotBlank() }
       ?: throw SyncSealException("Pampa Account signed out during key fetch")
-    if (afterId != beforeId) {
+    if (afterId != beforeId || (expectedAccountId != null && afterId != expectedAccountId)) {
       reset()
       throw SyncSealException("Pampa Account changed during key fetch")
     }
@@ -115,7 +126,14 @@ class PampaAccountSyncSealer(
     } catch (e: Throwable) {
       throw SyncSealException("Failed to seal record ${context.recordId}", e)
     }
-    return SyncSealedPayload(envelope.toJson().toByteArray(Charsets.UTF_8), keySet.current)
+    val bytes = envelope.toJson().toByteArray(Charsets.UTF_8)
+    // Reject >64 KiB BEFORE SyncSpace persists MetaInflight so oversized records can never wedge the queue (M1).
+    if (bytes.size > PampaAccountSyncRelay.INLINE_MAX_BYTES) {
+      throw SyncSealException(
+        "Sealed record ${context.recordId} (${bytes.size} B) exceeds ${PampaAccountSyncRelay.INLINE_MAX_BYTES} B inline limit",
+      )
+    }
+    return SyncSealedPayload(bytes, keySet.current)
   }
 
   override suspend fun open(context: SyncSealContext, payload: SyncSealedPayload): ByteArray {
@@ -158,13 +176,19 @@ class PampaAccountSyncSealer(
   companion object {
     private const val KEY_CACHE_TTL_MS = 10_000L
 
-    fun forContext(context: Context): PampaAccountSyncSealer {
+    fun forAccount(
+      context: Context,
+      expectedAccountId: String,
+      isActive: () -> Boolean,
+    ): PampaAccountSyncSealer {
       val app = context.applicationContext
       return PampaAccountSyncSealer(
         packageName = app.packageName,
         accountIdProvider = { (PampaAccount.state(app).value as? AccountState.SignedIn)?.profile?.id },
         appKeyProvider = { PampaAccount.appKey(app, KeyPurpose.APP) },
         refreshAccount = { PampaAccount.refresh(app) },
+        expectedAccountId = expectedAccountId,
+        isActive = isActive,
       )
     }
   }

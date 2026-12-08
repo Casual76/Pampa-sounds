@@ -69,12 +69,12 @@ object SessionSyncMapper {
   const val FIELD_STATS_JSON = "statsJson"
   const val FIELD_SAMPLES_JSON = "samplesJson"
 
-  /** Hard character caps enforced both in UI and mapper so even a 2-way multi-byte UTF-8 conflict stays < 64 KB sealed. */
+  /** Hard character caps enforced both in UI and mapper so even multi-way multi-byte UTF-8 conflicts stay < 64 KB sealed. */
   const val MAX_NAME_CHARS = 200
-  const val MAX_NOTES_CHARS = 4_000
+  const val MAX_NOTES_CHARS = 2_500
   const val MAX_SYNC_SAMPLES = 300
-  /** Byte ceiling for encoded samples JSON so worst-case document + 2x LongText conflict stays < 64 KB sealed. */
-  private const val MAX_SAMPLES_JSON_BYTES = 16_000
+  /** Byte ceiling for encoded samples JSON so worst-case document + multi-way LongText conflict stays < 64 KB sealed. */
+  private const val MAX_SAMPLES_JSON_BYTES = 12_000
 
   fun sanitizeName(name: String?): String? =
     name?.trim()?.take(MAX_NAME_CHARS)?.takeIf { it.isNotEmpty() }
@@ -198,7 +198,7 @@ object SessionSyncMapper {
 
   private fun encodeSamplesWithinBudget(samples: List<SampleEntity>): String? {
     if (samples.isEmpty()) return null
-    for (limit in intArrayOf(MAX_SYNC_SAMPLES, 220, 150, 75, 30)) {
+    for (limit in intArrayOf(MAX_SYNC_SAMPLES, 180, 120, 75, 30)) {
       val json = encodeSamples(downsampleTimeline(samples, limit))
       if (json.toByteArray(Charsets.UTF_8).size <= MAX_SAMPLES_JSON_BYTES) return json
     }

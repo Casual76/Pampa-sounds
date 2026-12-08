@@ -402,4 +402,9 @@
   <string name="sync_device_other_numbered">Altro dispositivo %1$d</string>
   <string name="session_synced_summary_notice">Grafico sincronizzato (punti campionati dal dispositivo di origine).</string>
   <string name="account_menu_cd">Account Pampa</string>
+
+  <!-- Fase 5: Licenze terze parti dell'app -->
+  <string name="license_role_bouncycastle">Crittografia end-to-end AEAD AES-256-GCM e HKDF per la sincronizzazione Account Pampa.</string>
+  <string name="license_role_androidx">Database locale Room, widget Home Glance, WorkManager, DataStore e navigazione Compose.</string>
+  <string name="license_role_kotlinx">Pipeline DSP asincrone, flussi reattivi e serializzazione JSON compatta per la sincronizzazione.</string>
 </resources>

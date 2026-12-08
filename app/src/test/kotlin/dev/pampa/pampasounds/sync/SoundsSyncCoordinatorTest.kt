@@ -49,6 +49,7 @@ class SoundsSyncCoordinatorTest {
     private val map = HashMap<String, Set<String>>()
     private val journaled = HashMap<String, Map<String, Long>>()
     private var lastAccount: String? = null
+    private var lastWipeable: String? = null
     override fun load(accountId: String): Set<String> = map[accountId].orEmpty()
     override fun save(accountId: String, ids: Set<String>) { map[accountId] = ids.toSet() }
     override fun loadJournaledUpdatedAt(accountId: String): Map<String, Long> = journaled[accountId].orEmpty()
@@ -61,6 +62,8 @@ class SoundsSyncCoordinatorTest {
     }
     override fun lastAccountId(): String? = lastAccount
     override fun setLastAccountId(accountId: String?) { lastAccount = accountId }
+    override fun lastWipeableAccountId(): String? = lastWipeable
+    override fun setLastWipeableAccountId(accountId: String?) { lastWipeable = accountId }
   }
 
   private class DeviceHarness(
@@ -81,6 +84,7 @@ class SoundsSyncCoordinatorTest {
     val closedAccounts = mutableListOf<String>()
     val deletedAccounts = mutableListOf<String>()
     var periodicActiveEvents = mutableListOf<Boolean>()
+    var cancelUniqueWorkCount = 0
     var cancelAllWorkCount = 0
 
     val sealer = PampaAccountSyncSealer(
@@ -133,8 +137,13 @@ class SoundsSyncCoordinatorTest {
       },
       syncedIdsStore = syncedIds,
       onPeriodicWorkChanged = { periodicActiveEvents += it },
+      onCancelUniqueWork = { cancelUniqueWorkCount++ },
       onCancelAllWork = { cancelAllWorkCount++ },
       onResetSealer = { sealer.reset() },
+      onDeleteAccountPersistence = { accountId ->
+        deletedAccounts += accountId
+        storesByAccount.remove(accountId)
+      },
       ioDispatcher = dispatcher,
     )
   }
@@ -203,8 +212,8 @@ class SoundsSyncCoordinatorTest {
       assertEquals(3, deviceB.repo.statsFor(syncedB.id).size)
       val samplesOnB = deviceB.repo.samples(syncedB.id)
       assertTrue(
-        "Expected 150..300 downsampled points, got ${samplesOnB.size}",
-        samplesOnB.size in 150..SessionSyncMapper.MAX_SYNC_SAMPLES,
+        "Expected 120..300 downsampled points, got ${samplesOnB.size}",
+        samplesOnB.size in 120..SessionSyncMapper.MAX_SYNC_SAMPLES,
       )
 
       // 2. Device B recalibrates (+3 dB -> 133 dB -> 88 dB(A) for 1 h = 25% NIOSH) and renames while A edits notes.
@@ -539,6 +548,79 @@ class SoundsSyncCoordinatorTest {
     assertNull("Purged session must not remain active on Device A", deviceA.repo.getById(idA))
     assertNotNull("Purged session must be marked deleted on Device A", deviceA.repo.getBySyncIdRaw(syncId)?.deletedAt)
   }
+
+  @Test
+  fun `remote wipe preserves unpushed pending local sessions and still wipes confirmed rows even after sign-out`() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val relays = mapOf("accA" to MemorySyncRelay())
+    val keys = mapOf("accA" to keyAccountA)
+    val device = DeviceHarness("phoneA", relays, keys, this, dispatcher, now = 1_700_000_000_000L, initialAccountId = "accA")
+
+    device.coordinator.start()
+    drainAll()
+
+    // 1. Confirmed synced row on relay.
+    val confirmedId = device.repo.saveImportedBatch(listOf(buildSession("confirmed-1", name = "Confirmed", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    // 2. Local row journaled into SyncSpace while offline (pending in SyncStore, NEVER pushed to relay!).
+    val pendingId = device.repo.saveImportedBatch(listOf(buildSession("pending-1", name = "Pending Local", sampleCount = 5))).single()
+    drainAll()
+    assertNotNull("Pending row is in SyncStore journal", device.coordinator.engine.space(SessionSyncMapper.SPACE_ID).document("pending-1"))
+
+    // 3. Sign out BEFORE remote wipe callback fires (Codex High-3 race!).
+    device.accountIdFlow.value = null
+    drainAll()
+    device.coordinator.handleRemoteWipe()
+
+    assertNull("Confirmed synced row must be wiped even when sign-out raced first", device.dao.rawSession(confirmedId))
+    assertNotNull("Unconfirmed pending local row MUST survive remote wipe", device.dao.rawSession(pendingId))
+    assertTrue("Account store persistence must be deleted even after sign-out", "accA" in device.deletedAccounts)
+  }
+
+  @Test
+  fun `optimistic applyRemoteUpsert never clobbers a concurrent local edit and NoBackupSyncedIdsStore round-trips atomically`() =
+    runTest {
+      val dao = TestSessionDao()
+      var now = 1_700_000_000_000L
+      val repo = SessionRepository(dao, clock = { now })
+      val (session, stats, samples) = buildSession("opt-1", name = "Initial", notes = "Original", sampleCount = 5)
+      val id = repo.saveImportedBatch(listOf(Triple(session, stats, samples))).single()
+      val staleUpdatedAt = repo.getById(id)!!.updatedAt
+
+      // Concurrent local notes edit bumps updatedAt strictly above staleUpdatedAt.
+      now += 100L
+      repo.updateNotes(id, "Fresh local note")
+
+      // Stale remote upsert with old expectedUpdatedAt MUST abort cleanly (return null) and preserve local note!
+      val applied = repo.applyRemoteUpsert(
+        session = session.copy(notes = "Stale remote note", updatedAt = now + 50L),
+        stats = stats,
+        samples = samples,
+        expectedUpdatedAt = staleUpdatedAt,
+      )
+      assertNull("Stale remote upsert must abort when Room revision changed", applied)
+      assertEquals("Fresh local note", repo.getById(id)!!.notes)
+
+      // NoBackupSyncedIdsStore atomic JSON persistence round-trip & empty-store seed safety (Medium-2).
+      val tmpFile = java.io.File.createTempFile("pampa_sync_meta_test", ".json")
+      try {
+        val store1 = NoBackupSyncedIdsStore(tmpFile)
+        store1.addConfirmed("accA", setOf("id-1", "id-2"))
+        store1.saveJournaledUpdatedAt("accA", mapOf("id-1" to 42L))
+        store1.setLastAccountId("accA")
+        store1.setLastWipeableAccountId("accA")
+
+        val store2 = NoBackupSyncedIdsStore(tmpFile)
+        assertEquals(setOf("id-1", "id-2"), store2.load("accA"))
+        assertEquals(mapOf("id-1" to 42L), store2.loadJournaledUpdatedAt("accA"))
+        assertEquals("accA", store2.lastAccountId())
+        assertEquals("accA", store2.lastWipeableAccountId())
+      } finally {
+        tmpFile.delete()
+      }
+    }
 
   @Test
   fun `SessionSyncMapper rejects invalid documents and preserves downsample endpoints`() {

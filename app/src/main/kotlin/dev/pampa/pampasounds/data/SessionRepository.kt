@@ -58,16 +58,17 @@ internal fun computeRecalibratedDoses(
 internal fun hasCompleteLocalSamples(sampleCount: Int, durationSeconds: Double): Boolean =
   sampleCount > 0 && durationSeconds > 0.0 && sampleCount.toDouble() >= durationSeconds * 0.9
 
-/** Local session mutation queued asynchronously for [dev.pampa.pampasounds.sync.SoundsSyncCoordinator]. */
+/** Local session mutation carrying the exact committed Room `updatedAt` revision for [dev.pampa.pampasounds.sync.SoundsSyncCoordinator]. */
 sealed interface SessionMutation {
-  data class Upserted(val sessionId: Long) : SessionMutation
-  data class Renamed(val syncId: String, val name: String?) : SessionMutation
-  data class NotesUpdated(val syncId: String, val notes: String?) : SessionMutation
+  data class Upserted(val sessionId: Long, val updatedAt: Long) : SessionMutation
+  data class Renamed(val syncId: String, val name: String?, val updatedAt: Long) : SessionMutation
+  data class NotesUpdated(val syncId: String, val notes: String?, val updatedAt: Long) : SessionMutation
   data class Recalibrated(
     val syncId: String,
     val offsetDb: Double,
     val doseNiosh: Double?,
     val doseOsha: Double?,
+    val updatedAt: Long,
   ) : SessionMutation
   data class Deleted(val syncIds: List<String>) : SessionMutation
 }
@@ -125,20 +126,18 @@ class SessionRepository(
   suspend fun rename(id: Long, name: String?) {
     val clean = SessionSyncMapper.sanitizeName(name)
     val existing = dao.getById(id) ?: return
-    val nextUpdatedAt = maxOf(clock(), existing.updatedAt + 1L)
-    dao.rename(id, clean, nextUpdatedAt)
+    val committedAt = dao.renameMonotonic(id, clean, clock()) ?: return
     if (existing.endedAt != null && existing.syncId.isNotBlank()) {
-      enqueueMutation(SessionMutation.Renamed(existing.syncId, clean))
+      enqueueMutation(SessionMutation.Renamed(existing.syncId, clean, committedAt))
     }
   }
 
   suspend fun updateNotes(id: Long, notes: String?) {
     val clean = SessionSyncMapper.sanitizeNotes(notes)
     val existing = dao.getById(id) ?: return
-    val nextUpdatedAt = maxOf(clock(), existing.updatedAt + 1L)
-    dao.updateNotes(id, clean, nextUpdatedAt)
+    val committedAt = dao.updateNotesMonotonic(id, clean, clock()) ?: return
     if (existing.endedAt != null && existing.syncId.isNotBlank()) {
-      enqueueMutation(SessionMutation.NotesUpdated(existing.syncId, clean))
+      enqueueMutation(SessionMutation.NotesUpdated(existing.syncId, clean, committedAt))
     }
   }
 
@@ -166,10 +165,9 @@ class SessionRepository(
     } else {
       null to null
     }
-    val nextUpdatedAt = maxOf(clock(), session.updatedAt + 1L)
-    dao.recalibrate(id, clampedOffset, niosh, osha, nextUpdatedAt)
+    val committedAt = dao.recalibrateMonotonic(id, clampedOffset, niosh, osha, clock()) ?: return false
     if (session.endedAt != null && session.syncId.isNotBlank()) {
-      enqueueMutation(SessionMutation.Recalibrated(session.syncId, clampedOffset, niosh, osha))
+      enqueueMutation(SessionMutation.Recalibrated(session.syncId, clampedOffset, niosh, osha, committedAt))
     }
     return true
   }
@@ -203,6 +201,7 @@ class SessionRepository(
     session: SessionEntity,
     stats: List<SessionStatsEntity>,
     samples: List<SampleEntity>,
+    expectedUpdatedAt: Long? = null,
   ): Long? {
     val existing = dao.getBySyncIdRaw(session.syncId)
     val effectiveSession = if (existing != null && existing.deletedAt == null) {
@@ -227,7 +226,13 @@ class SessionRepository(
       session
     }
 
-    val insertedId = dao.applyRemoteUpsert(effectiveSession, stats, samples, maxOf(clock(), lastAllocatedId.get() + 1L))
+    val insertedId = dao.applyRemoteUpsert(
+      effectiveSession,
+      stats,
+      samples,
+      maxOf(clock(), lastAllocatedId.get() + 1L),
+      expectedUpdatedAt = expectedUpdatedAt,
+    )
     if (insertedId != null) {
       lastAllocatedId.updateAndGet { prev -> maxOf(prev, insertedId) }
     }
@@ -268,7 +273,9 @@ class SessionRepository(
     }
     val ids = dao.insertImportedBatch(normalized, maxOf(now, lastAllocatedId.get() + 1L))
     ids.maxOrNull()?.let { maxId -> lastAllocatedId.updateAndGet { prev -> maxOf(prev, maxId) } }
-    ids.forEach { id -> enqueueMutation(SessionMutation.Upserted(id)) }
+    ids.zip(normalized).forEach { (id, triple) ->
+      enqueueMutation(SessionMutation.Upserted(id, triple.first.updatedAt))
+    }
     return ids
   }
 
@@ -319,7 +326,7 @@ class SessionRepository(
         )
       },
     )
-    enqueueMutation(SessionMutation.Upserted(session.id))
+    enqueueMutation(SessionMutation.Upserted(session.id, result.endedAt))
   }
 
   /**

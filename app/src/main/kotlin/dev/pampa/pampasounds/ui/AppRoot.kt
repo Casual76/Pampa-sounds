@@ -26,6 +26,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigation
+import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigationFullScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationState
 import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
@@ -267,24 +268,33 @@ fun AppRoot(
                   .fluidChromePages()
                   .fluidGlassModalObscured(),
               ) {
-                FluidNavHost(
-                  navController = nav,
-                  startDestination = Routes.MAIN,
+                FluidAdaptiveNavigation(
+                  items = tabItems,
+                  selectedRoute = selectedTab.route,
+                  onSelect = { item ->
+                    if (!onMainRoute) nav.popBackStack(Routes.MAIN, inclusive = false)
+                    SoundsTab.fromRoute(item.route)?.let(openTab)
+                  },
+                  onReselect = {
+                    if (!onMainRoute) {
+                      nav.popBackStack(Routes.MAIN, inclusive = false)
+                    } else {
+                      scrollToTop.request()
+                    }
+                  },
                   modifier = Modifier.fillMaxSize(),
-                  state = pages,
-                ) {
-                  composable(Routes.MAIN) {
-                    FluidAdaptiveNavigation(
-                      items = tabItems,
-                      selectedRoute = selectedTab.route,
-                      onSelect = { item -> SoundsTab.fromRoute(item.route)?.let(openTab) },
-                      onReselect = { scrollToTop.request() },
+                ) { insets ->
+                  CompositionLocalProvider(
+                    LocalFluidBottomInset provides insets.calculateBottomPadding(),
+                    LocalFluidScrollToTop provides scrollToTop,
+                  ) {
+                    FluidNavHost(
+                      navController = nav,
+                      startDestination = Routes.MAIN,
                       modifier = Modifier.fillMaxSize(),
-                    ) { insets ->
-                      CompositionLocalProvider(
-                        LocalFluidBottomInset provides insets.calculateBottomPadding(),
-                        LocalFluidScrollToTop provides scrollToTop,
-                      ) {
+                      state = pages,
+                    ) {
+                      composable(Routes.MAIN) {
                         FluidTabPages(selected = selectedTab, modifier = Modifier.fillMaxSize()) { tab ->
                           when (tab) {
                             SoundsTab.Live -> LiveScreen(container, meter, openTab)
@@ -294,18 +304,20 @@ fun AppRoot(
                           }
                         }
                       }
+                      composable(
+                        route = Routes.SESSION,
+                        arguments = listOf(navArgument(Routes.SESSION_ID) { type = NavType.LongType }),
+                        transition = FluidPageTransition.Expand,
+                      ) { entry ->
+                        FluidAdaptiveNavigationFullScreen {
+                          SessionScreen(
+                            container = container,
+                            sessionId = entry.arguments?.getLong(Routes.SESSION_ID) ?: 0L,
+                            onBack = { nav.popBackStack() },
+                          )
+                        }
+                      }
                     }
-                  }
-                  composable(
-                    route = Routes.SESSION,
-                    arguments = listOf(navArgument(Routes.SESSION_ID) { type = NavType.LongType }),
-                    transition = FluidPageTransition.Expand,
-                  ) { entry ->
-                    SessionScreen(
-                      container = container,
-                      sessionId = entry.arguments?.getLong(Routes.SESSION_ID) ?: 0L,
-                      onBack = { nav.popBackStack() },
-                    )
                   }
                 }
               }

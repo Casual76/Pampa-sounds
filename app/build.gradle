@@ -46,9 +46,9 @@ android {
     applicationId 'dev.pampa.pampasounds'
     minSdk engine.minSdk
     targetSdk engine.compileSdk
-    versionCode 6
+    versionCode 7
     // Letterale: il publisher dello store legge questa riga con una regex che capisce solo stringhe.
-    versionName '1.1.2'
+    versionName '1.2.0'
     buildConfigField 'String', 'MANIFEST_URL', "\"${manifestUrl}\""
     // Il canale e' compilato dentro l'APK: cambiarlo vuol dire una build nuova, non basta il manifest.
     buildConfigField 'String', 'DEFAULT_UPDATE_CHANNEL', '"stable"'
@@ -113,6 +113,9 @@ android {
   testOptions {
     unitTests {
       includeAndroidResources = true
+      all { test ->
+        test.maxHeapSize = '1024m'
+      }
     }
   }
 }
@@ -155,8 +158,13 @@ dependencies {
   implementation "androidx.room:room-ktx:${appVersions.room}"
   ksp "androidx.room:room-compiler:${appVersions.room}"
 
+  debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  debugImplementation 'androidx.compose.ui:ui-test-manifest'
+
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   testImplementation "androidx.test:core:1.7.0"
+  testDebugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testDebugImplementation 'androidx.compose.ui:ui-test-junit4'
 }

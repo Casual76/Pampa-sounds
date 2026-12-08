@@ -289,6 +289,68 @@ class PampaAccountSyncSecurityTest {
       }
     }
 
+  @Test
+  fun `bound sealer and relay reject mismatched account or invalidated handle and sealer rejects over-64KB payloads before inflight`() =
+    runTest {
+      val keyA = PampaCrypto.random(32)
+      var currentAccount: String? = "acc-A"
+      var handleActive = true
+      val boundSealer = PampaAccountSyncSealer(
+        packageName = "dev.pampa.pampasounds",
+        accountIdProvider = { currentAccount },
+        appKeyProvider = { AppKeyResult.Ok(1, mapOf(1 to keyA)) },
+        elapsedMillis = { 100L },
+        expectedAccountId = "acc-A",
+        isActive = { handleActive },
+      )
+      val ctx = SyncSealContext(SessionSyncMapper.SPACE_ID, "rec-1", 1L)
+
+      // Oversized payload (>64 KB after envelope + Base64) MUST fail inside seal() BEFORE inflight persistence (Medium-1).
+      assertFailsWith<SyncSealException> {
+        boundSealer.seal(ctx, ByteArray(55_000) { 0x42 })
+      }
+
+      // Account switch to B MUST immediately fail bound sealer even before handle flag flips (High-2).
+      currentAccount = "acc-B"
+      assertFailsWith<SyncSealException> { boundSealer.seal(ctx, "hello".toByteArray()) }
+
+      // Invalidated handle MUST immediately fail bound sealer & bound relay (High-2).
+      currentAccount = "acc-A"
+      handleActive = false
+      assertFailsWith<SyncSealException> { boundSealer.seal(ctx, "hello".toByteArray()) }
+
+      var relayAccount: String? = "acc-A"
+      var relayActive = true
+      val confirmed = mutableSetOf<String>()
+      val boundRelay = PampaAccountSyncRelay(
+        tokenProvider = { TokenResult.Ok("tok", Long.MAX_VALUE) },
+        transport = { _, _ ->
+          SyncHttpResponse(
+            200,
+            """{"records":[{"recordId":"r-conf","version":1,"seq":1,"deleted":false,"keyVersion":1,"ciphertext":"YWJj"}],"checkpoint":1}""".toByteArray(),
+          )
+        },
+        accountIdProvider = { relayAccount },
+        expectedAccountId = "acc-A",
+        isActive = { relayActive },
+        onConfirmedIds = { confirmed += it },
+      )
+      boundRelay.pull(SessionSyncMapper.SPACE_ID, 0L, 10)
+      assertEquals(setOf("r-conf"), confirmed)
+
+      relayAccount = "acc-B"
+      assertEquals(
+        "account_changed",
+        assertRelayFailure(SyncFailure.Rejected::class.java) { boundRelay.pull(SessionSyncMapper.SPACE_ID, 0L, 10) }.code,
+      )
+      relayAccount = "acc-A"
+      relayActive = false
+      assertEquals(
+        "handle_closed",
+        assertRelayFailure(SyncFailure.Rejected::class.java) { boundRelay.pull(SessionSyncMapper.SPACE_ID, 0L, 10) }.code,
+      )
+    }
+
   private suspend inline fun <reified T : Throwable> assertFailsWith(block: suspend () -> Unit) {
     try {
       block()

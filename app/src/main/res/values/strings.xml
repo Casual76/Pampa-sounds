@@ -402,4 +402,9 @@
   <string name="sync_device_other_numbered">Other device %1$d</string>
   <string name="session_synced_summary_notice">Synced summary timeline (sampled points from original device).</string>
   <string name="account_menu_cd">Pampa Account</string>
+
+  <!-- Phase 5: App third-party licenses -->
+  <string name="license_role_bouncycastle">End-to-end AEAD AES-256-GCM and HKDF cryptography for Pampa Account session sync.</string>
+  <string name="license_role_androidx">Room local database, Glance home widget, WorkManager background sync, DataStore, and Compose navigation.</string>
+  <string name="license_role_kotlinx">Asynchronous DSP pipelines, reactive state flows, and compact JSON sync serialization.</string>
 </resources>

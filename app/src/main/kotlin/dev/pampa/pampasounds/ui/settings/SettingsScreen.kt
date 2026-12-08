@@ -39,6 +39,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
+import dev.antigravity.fluidengine.ui.fluid.FluidEngineLicenses
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
@@ -48,6 +49,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabsSize
 import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
 import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
+import dev.antigravity.fluidengine.ui.fluid.FluidLicense
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.FluidRowValue
 import dev.antigravity.fluidengine.ui.fluid.FluidRulerDial
@@ -156,6 +158,53 @@ fun SettingsScreen(container: AppContainer) {
   val syncStatus by container.syncCoordinator.syncStatus.collectAsStateWithLifecycle()
   val syncAvailability by container.syncCoordinator.availability.collectAsStateWithLifecycle()
   val language = fluidLanguage()
+  val isEnglish = fluidLanguage() == dev.antigravity.fluidengine.foundation.FluidLanguage.English
+  val roleBouncyCastle = stringResource(R.string.license_role_bouncycastle)
+  val roleAndroidX = stringResource(R.string.license_role_androidx)
+  val roleKotlinx = stringResource(R.string.license_role_kotlinx)
+  val allLicenses = remember(isEnglish, roleBouncyCastle, roleAndroidX, roleKotlinx) {
+    val engineLicenses = if (isEnglish) {
+      FluidEngineLicenses.map { entry ->
+        val englishRole = when (entry.name) {
+          "AndroidLiquidGlass (backdrop)" -> "Liquid glass surfaces: backdrop capture, refractive lens, specular rim, and thickness."
+          "LibrePods" -> "Interactive glass buttons, haptics, and finger-following page transitions."
+          "Material Symbols" -> "Rounded 500-weight vector icons bundled in FluidIcons."
+          "Haze" -> "Two-pass progressive edge blur for FluidScrollEdge."
+          "ThumbHash" -> "Compact placeholder image hashes decoded by FluidAsyncImage."
+          "Inter" -> "Interface typography family across the entire app."
+          "Square" -> "Design inspiration for refractive glass rendering on Android."
+          else -> entry.role
+        }
+        entry.copy(role = englishRole)
+      }
+    } else {
+      FluidEngineLicenses
+    }
+    engineLicenses + listOf(
+      FluidLicense(
+        name = "Bouncy Castle",
+        author = "Legion of the Bouncy Castle Inc.",
+        licence = "MIT License",
+        url = "https://www.bouncycastle.org/",
+        role = roleBouncyCastle,
+      ),
+      FluidLicense(
+        name = "AndroidX Jetpack (Room, Glance, WorkManager)",
+        author = "Google LLC",
+        licence = "Apache License 2.0",
+        url = "https://developer.android.com/jetpack",
+        role = roleAndroidX,
+      ),
+      FluidLicense(
+        name = "Kotlinx Coroutines & Serialization",
+        author = "JetBrains s.r.o.",
+        licence = "Apache License 2.0",
+        url = "https://github.com/Kotlin",
+        role = roleKotlinx,
+      ),
+    )
+  }
+
   val appName = stringResource(R.string.app_name)
   val widgetTitle = stringResource(R.string.widget_sounds_title)
   val widgetDescription = stringResource(R.string.widget_sounds_description)
@@ -469,7 +518,7 @@ fun SettingsScreen(container: AppContainer) {
         )
       }
     }
-    fluidLicensesSection(glass = true)
+    fluidLicensesSection(licences = allLicenses, glass = true)
   }
 
   if (calibrating) {
