@@ -103,7 +103,11 @@ class PampaAccountSyncSealer(
     }
     val afterId = accountIdProvider()?.takeIf { it.isNotBlank() }
       ?: throw SyncSealException("Pampa Account signed out during key fetch")
-    if (afterId != beforeId || (expectedAccountId != null && afterId != expectedAccountId)) {
+    if (
+      afterId != beforeId ||
+      (expectedAccountId != null && afterId != expectedAccountId) ||
+      (keyResult.accountId != null && keyResult.accountId != afterId)
+    ) {
       reset()
       throw SyncSealException("Pampa Account changed during key fetch")
     }

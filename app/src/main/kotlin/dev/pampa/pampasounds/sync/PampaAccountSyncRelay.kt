@@ -242,7 +242,12 @@ class PampaAccountSyncRelay(
   }
 
   private suspend fun requireBearerToken(): String = when (val t = tokenProvider()) {
-    is TokenResult.Ok -> t.token
+    is TokenResult.Ok -> {
+      if (expectedAccountId != null && t.accountId != null && t.accountId != expectedAccountId) {
+        throw SyncRelayException(SyncFailure.Rejected("account_mismatch", "Token belongs to a different account"))
+      }
+      t.token
+    }
     TokenResult.Offline -> throw SyncRelayException(SyncFailure.Offline)
     TokenResult.SignedOut -> throw SyncRelayException(SyncFailure.Rejected("signed_out", "Signed out"))
     TokenResult.Disconnected -> throw SyncRelayException(SyncFailure.Rejected("disconnected", "Account disconnected"))
