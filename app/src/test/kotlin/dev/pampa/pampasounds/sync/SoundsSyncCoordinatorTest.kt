@@ -8,8 +8,13 @@ import dev.antigravity.fluidengine.sync.InMemorySyncStore
 import dev.antigravity.fluidengine.sync.MemorySyncRelay
 import dev.antigravity.fluidengine.sync.SyncConfig
 import dev.antigravity.fluidengine.sync.SyncDocument
+import dev.antigravity.fluidengine.sync.SyncPullResult
+import dev.antigravity.fluidengine.sync.SyncPushBatch
+import dev.antigravity.fluidengine.sync.SyncPushResult
 import dev.antigravity.fluidengine.sync.SyncResolution
 import dev.antigravity.fluidengine.sync.SyncSealContext
+import dev.antigravity.fluidengine.sync.SyncSnapshotRelay
+import dev.antigravity.fluidengine.sync.SyncSpaceId
 import dev.pampa.pampasounds.data.SampleEntity
 import dev.pampa.pampasounds.data.SessionEntity
 import dev.pampa.pampasounds.data.SessionRepository
@@ -17,11 +22,14 @@ import dev.pampa.pampasounds.data.SessionStatsEntity
 import dev.pampa.pampasounds.data.TestSessionDao
 import dev.pampa.pampasounds.dsp.CaptureSource
 import dev.pampa.pampasounds.dsp.FrequencyWeighting
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -87,6 +95,52 @@ class SoundsSyncCoordinatorTest {
     var cancelUniqueWorkCount = 0
     var cancelAllWorkCount = 0
 
+    /** The engine's durable `exitPendingAt`: a remote exit whose wipe has not completed yet. */
+    var exitPending = false
+    /** The Store is there but gives no usable answer: the cached account stays published. */
+    var storeUnsure = false
+    /** When set, every push hangs on it, like a token request waiting for the engine's session lock. */
+    var pushGate: CompletableDeferred<Unit>? = null
+
+    /** Same contract as `PampaAccountClient.syncRemoteWipe`: true for `Confirmed`. */
+    suspend fun engineRefresh(): Boolean {
+      if (storeUnsure) return false
+      if (!exitPending) return true
+      return try {
+        coordinator.handleRemoteWipe()
+        exitPending = false
+        true
+      } catch (_: java.io.IOException) {
+        false
+      }
+    }
+
+    /** Like the production relay: records confirmed ids from the server's own replies only. */
+    private inner class ConfirmingRelay(
+      private val accountId: String,
+      private val relay: MemorySyncRelay,
+    ) : SyncSnapshotRelay {
+      override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int) = record(relay.pull(space, since, limit))
+
+      override suspend fun pullSnapshot(space: SyncSpaceId, since: Long, limit: Int) =
+        record(relay.pullSnapshot(space, since, limit))
+
+      override suspend fun push(space: SyncSpaceId, batch: SyncPushBatch): SyncPushResult {
+        pushGate?.await()
+        val result = relay.push(space, batch)
+        val deleted = batch.changes.filter { it.deleted }.map { it.recordId }.toSet()
+        syncedIds.addConfirmed(accountId, result.accepted.map { it.recordId }.toSet() - deleted)
+        return result
+      }
+
+      private fun record(result: SyncPullResult): SyncPullResult {
+        if (result is SyncPullResult.Rows) {
+          syncedIds.addConfirmed(accountId, result.rows.filter { !it.deleted }.map { it.recordId }.toSet())
+        }
+        return result
+      }
+    }
+
     val sealer = PampaAccountSyncSealer(
       packageName = "dev.pampa.pampasounds",
       accountIdProvider = { accountIdFlow.value },
@@ -100,12 +154,12 @@ class SoundsSyncCoordinatorTest {
       elapsedMillis = { now },
     )
 
-    val coordinator = SoundsSyncCoordinator(
+    val coordinator: SoundsSyncCoordinator = SoundsSyncCoordinator(
       repository = repo,
       scope = scope.backgroundScope,
       handleFactory = { accountId ->
         val store = storesByAccount.getOrPut(accountId) { InMemorySyncStore() }
-        val relay = relaysByAccount.getValue(accountId)
+        val relay = ConfirmingRelay(accountId, relaysByAccount.getValue(accountId))
         val fluidSync = FluidSync(
           store = store,
           relay = relay,
@@ -127,7 +181,11 @@ class SoundsSyncCoordinatorTest {
       },
       accountIdFlow = accountIdFlow,
       currentAccountId = { accountIdFlow.value },
-      refreshAccount = { accountIdFlow.value },
+      refreshAccount = {
+        engineRefresh()
+        accountIdFlow.value
+      },
+      confirmNoPendingWipe = { accountId -> engineRefresh() && accountIdFlow.value == accountId },
       probeAppKey = {
         keyOverride?.invoke() ?: run {
           val id = accountIdFlow.value ?: return@run AppKeyResult.SignedOut
@@ -389,7 +447,8 @@ class SoundsSyncCoordinatorTest {
       val unsyncedId = device.repo.saveImportedBatch(listOf(buildSession("local-only-1", name = "Local Only", sampleCount = 5))).single()
       drainAll()
 
-      // Trigger remote wipe!
+      // Trigger remote wipe! The engine publishes SignedOut before it calls the handler.
+      device.accountIdFlow.value = null
       device.coordinator.handleRemoteWipe()
 
       assertNull("Synced session must be wiped", device.dao.rawSession(syncedId))
@@ -580,6 +639,312 @@ class SoundsSyncCoordinatorTest {
   }
 
   @Test
+  fun `a pending wipe of account A finishing while B is signing in removes A's rows and never reaches B`() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val keys = mapOf("accA" to keyAccountA, "accB" to keyAccountB)
+    val device = DeviceHarness("phoneA", relays, keys, this, dispatcher, now = 1_700_000_000_000L)
+
+    device.coordinator.start()
+    drainAll()
+    val syncedA = device.repo.saveImportedBatch(listOf(buildSession("a-synced", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    device.accountIdFlow.value = null
+    drainAll()
+    val localOnly = device.repo.saveImportedBatch(listOf(buildSession("local-only", sampleCount = 5))).single()
+
+    // B signs in while A's remote exit is still unfinished: the engine finishes it on the next read.
+    device.exitPending = true
+    device.accountIdFlow.value = "accB"
+    drainAll()
+
+    assertFalse("The pending exit must be settled before B takes over", device.exitPending)
+    assertNull("A's confirmed session must be wiped", device.dao.rawSession(syncedA))
+    assertNotNull("Sessions never sent to A must survive", device.dao.rawSession(localOnly))
+    assertEquals(listOf("accA"), device.deletedAccounts)
+    assertNull(device.coordinator.syncNow()!!.failure)
+    val spaceB = device.coordinator.engine.space(SessionSyncMapper.SPACE_ID)
+    assertNull("A's session must not be handed over to B", spaceB.document("a-synced"))
+    assertNotNull(spaceB.document("local-only"))
+  }
+
+  @Test
+  fun `a late wipe never deletes sessions or sync data of the account that is signed in`() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val keys = mapOf("accA" to keyAccountA, "accB" to keyAccountB)
+    val device = DeviceHarness("phoneA", relays, keys, this, dispatcher, now = 1_700_000_000_000L, initialAccountId = "accB")
+
+    device.coordinator.start()
+    drainAll()
+    val syncedB = device.repo.saveImportedBatch(listOf(buildSession("b-synced", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    device.coordinator.handleRemoteWipe()
+    drainAll()
+
+    assertNotNull("B's confirmed session must survive", device.dao.rawSession(syncedB))
+    assertTrue(device.deletedAccounts.isEmpty())
+    assertEquals(setOf("b-synced"), device.syncedIds.load("accB"))
+    assertEquals("B's scheduled work must not be cancelled", 0, device.cancelAllWorkCount)
+    assertEquals(SyncAvailability.Ready, device.coordinator.availability.value)
+  }
+
+  @Test
+  fun `wiping account A keeps the sessions that are also confirmed on the account now signed in`() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val keys = mapOf("accA" to keyAccountA, "accB" to keyAccountB)
+    val device = DeviceHarness("phoneA", relays, keys, this, dispatcher, now = 1_700_000_000_000L)
+
+    device.coordinator.start()
+    drainAll()
+    val shared = device.repo.saveImportedBatch(listOf(buildSession("shared", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    device.accountIdFlow.value = "accB"
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    device.accountIdFlow.value = "accA"
+    drainAll()
+    val onlyA = device.repo.saveImportedBatch(listOf(buildSession("only-a", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    device.accountIdFlow.value = null
+    drainAll()
+
+    device.exitPending = true
+    device.accountIdFlow.value = "accB"
+    drainAll()
+
+    assertNotNull("Also confirmed on B: it is B's session too", device.dao.rawSession(shared))
+    assertNull("Confirmed on A only: wiped", device.dao.rawSession(onlyA))
+    assertEquals(listOf("accA"), device.deletedAccounts)
+    assertEquals(setOf("shared"), device.syncedIds.load("accB"))
+  }
+
+  @Test
+  fun `wiping account A never leaves B a note that A added to a shared session`() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val keys = mapOf("accA" to keyAccountA, "accB" to keyAccountB)
+    val device = DeviceHarness("phoneA", relays, keys, this, dispatcher, now = 1_700_000_000_000L, initialAccountId = "accB")
+
+    device.coordinator.start()
+    drainAll()
+    val shared = device.repo.saveImportedBatch(listOf(buildSession("shared", notes = "Common", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    device.accountIdFlow.value = "accA"
+    drainAll()
+    device.now += 10_000L
+    device.repo.updateNotes(shared, "Private to A")
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    device.accountIdFlow.value = null
+    drainAll()
+
+    device.exitPending = true
+    device.accountIdFlow.value = "accB"
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    drainAll()
+
+    val restored = device.dao.allRawSessions().single()
+    assertEquals("shared", restored.syncId)
+    assertNull(restored.deletedAt)
+    assertEquals("B gets its own version back", "Common", restored.notes)
+    assertEquals(5, device.dao.samples(restored.id).size)
+    val docB = device.coordinator.engine.space(SessionSyncMapper.SPACE_ID).document("shared")!!
+    assertEquals("Common", SessionSyncMapper.readScalars("shared", docB)!!.notes)
+  }
+
+  @Test
+  fun `an id confirmed while a remote deletion is being applied is not lost`() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val relays = mapOf("accA" to MemorySyncRelay())
+    val keys = mapOf("accA" to keyAccountA)
+    val phone = DeviceHarness("phoneA", relays, keys, this, dispatcher, now = 1_700_000_000_000L)
+    val tablet = DeviceHarness("tabletA", relays, keys, this, dispatcher, now = 1_700_000_000_000L)
+    phone.coordinator.start()
+    tablet.coordinator.start()
+    drainAll()
+    phone.repo.saveImportedBatch(listOf(buildSession("doomed", sampleCount = 5)))
+    drainAll()
+    assertNull(phone.coordinator.syncNow()!!.failure)
+    assertNull(tablet.coordinator.syncNow()!!.failure)
+    drainAll()
+    tablet.now += 10_000L
+    tablet.repo.delete(tablet.dao.allRawSessions().single().id)
+    drainAll()
+    assertNull(tablet.coordinator.syncNow()!!.failure)
+
+    var confirmedMeanwhile = false
+    phone.dao.duringDelete = {
+      confirmedMeanwhile = true
+      phone.syncedIds.addConfirmed("accA", setOf("just-confirmed"))
+    }
+    phone.now += 20_000L
+    assertNull(phone.coordinator.syncNow()!!.failure)
+    drainAll()
+
+    assertTrue("Precondition: the confirmation arrived during the deletion", confirmedMeanwhile)
+    assertEquals(setOf("just-confirmed"), phone.syncedIds.load("accA"))
+  }
+
+  /** A synced on account A, then A is remotely signed out and its wipe fails midway. */
+  private suspend fun TestScope.deviceWithInterruptedWipeOfA(): Pair<DeviceHarness, Long> {
+    val accounts = listOf("accA", "accB", "accC")
+    val device = DeviceHarness(
+      "phoneA",
+      accounts.associateWith { MemorySyncRelay() },
+      mapOf("accA" to keyAccountA, "accB" to keyAccountB, "accC" to PampaCrypto.random(32)),
+      this,
+      StandardTestDispatcher(testScheduler),
+      now = 1_700_000_000_000L,
+    )
+    device.coordinator.start()
+    drainAll()
+    val syncedA = device.repo.saveImportedBatch(listOf(buildSession("a-synced", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    device.accountIdFlow.value = null
+    device.exitPending = true
+    device.dao.failWipe = true
+    assertFalse(device.engineRefresh())
+    drainAll()
+    return device to syncedA
+  }
+
+  @Test
+  fun `an interrupted wipe of A keeps B inactive even for WorkManager, then B activates by itself`() = runTest {
+    val (device, syncedA) = deviceWithInterruptedWipeOfA()
+
+    device.accountIdFlow.value = "accB"
+    drainAll()
+    device.coordinator.engine // what FluidSyncWorker reads
+    assertNull("B must not sync while A's wipe is unfinished", device.coordinator.syncNow())
+    assertNull("B must not adopt A's rows", device.storesByAccount["accB"])
+    assertNotNull(device.dao.rawSession(syncedA))
+
+    // Nobody taps "sync": the signed-in account id never changes again, only the retry can activate B.
+    device.dao.failWipe = false
+    advanceTimeBy(SoundsSyncCoordinator.ACTIVATION_RETRY_MIN_MILLIS * 4)
+    drainAll()
+
+    assertNull(device.dao.rawSession(syncedA))
+    assertEquals(SyncAvailability.Ready, device.coordinator.availability.value)
+    assertEquals("accB", device.syncedIds.lastWipeableAccountId())
+    assertNull(device.coordinator.engine.space(SessionSyncMapper.SPACE_ID).document("a-synced"))
+  }
+
+  @Test
+  fun `A signing back in during its interrupted wipe keeps its sessions`() = runTest {
+    val (device, syncedA) = deviceWithInterruptedWipeOfA()
+
+    device.accountIdFlow.value = "accB"
+    drainAll()
+    device.accountIdFlow.value = "accA"
+    device.dao.failWipe = false
+    drainAll()
+    advanceTimeBy(SoundsSyncCoordinator.ACTIVATION_RETRY_MIN_MILLIS * 4)
+    drainAll()
+
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertNotNull("A is signed in again: its session must survive", device.dao.rawSession(syncedA))
+    assertFalse("accA" in device.deletedAccounts)
+    assertNull(device.storesByAccount["accB"])
+  }
+
+  @Test
+  fun `an exit of A finished late never hits C when B signs in afterwards`() = runTest {
+    val (device, syncedA) = deviceWithInterruptedWipeOfA()
+
+    device.accountIdFlow.value = "accC"
+    drainAll()
+    device.dao.failWipe = false
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertNull(device.dao.rawSession(syncedA))
+    val syncedC = device.repo.saveImportedBatch(listOf(buildSession("c-synced", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    device.accountIdFlow.value = "accB"
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    assertNotNull(device.dao.rawSession(syncedC))
+    assertFalse("accC" in device.deletedAccounts)
+  }
+
+  @Test
+  fun `an unanswered Store keeps the new account inactive until A's exit is known`() = runTest {
+    val (device, syncedA) = deviceWithInterruptedWipeOfA()
+    device.dao.failWipe = false
+    device.storeUnsure = true
+
+    device.accountIdFlow.value = "accB"
+    drainAll()
+    assertNull(device.coordinator.syncNow())
+    assertEquals("accA", device.syncedIds.lastWipeableAccountId())
+    assertNull(device.storesByAccount["accB"])
+
+    device.storeUnsure = false
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertNull(device.dao.rawSession(syncedA))
+    assertFalse("accB" in device.deletedAccounts)
+  }
+
+  @Test
+  fun `a remote wipe does not wait for a sync pass that is itself waiting for the engine`() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val device = DeviceHarness(
+      "phoneA", mapOf("accA" to MemorySyncRelay()), mapOf("accA" to keyAccountA), this, dispatcher,
+      now = 1_700_000_000_000L,
+    )
+    device.coordinator.start()
+    drainAll()
+    val unsent = device.repo.saveImportedBatch(listOf(buildSession("unsent", sampleCount = 5))).single()
+    drainAll()
+    device.pushGate = CompletableDeferred() // never completes: only the wipe's end could release it
+    val sync = backgroundScope.launch { device.coordinator.syncNow() }
+    runCurrent()
+    assertTrue("The pass must be in flight", sync.isActive)
+
+    device.accountIdFlow.value = null
+    val wipe = backgroundScope.launch { device.coordinator.handleRemoteWipe() }
+    drainAll()
+
+    assertTrue("The wipe must complete", wipe.isCompleted)
+    assertTrue(sync.isCompleted)
+    assertTrue("accA" in device.deletedAccounts)
+    assertNotNull(device.dao.rawSession(unsent))
+  }
+
+  @Test
+  fun `sessions left pending by a capped but successful pass are never treated as confirmed`() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val device = DeviceHarness(
+      "phoneA", mapOf("accA" to MemorySyncRelay()), mapOf("accA" to keyAccountA), this, dispatcher,
+      now = 1_700_000_000_000L,
+    )
+    device.coordinator.start()
+    drainAll()
+    // One more than the engine sends in a pass (4 rounds of 100).
+    device.repo.saveImportedBatch(List(401) { buildSession("bulk-$it", sampleCount = 1) })
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals("Precondition: the pass is capped", 400, device.syncedIds.load("accA").size)
+
+    device.accountIdFlow.value = null
+    device.coordinator.handleRemoteWipe()
+
+    assertEquals("The session never sent must survive", 1, device.dao.allRawSessions().size)
+  }
+
+  @Test
   fun `optimistic applyRemoteUpsert never clobbers a concurrent local edit and NoBackupSyncedIdsStore round-trips atomically`() =
     runTest {
       val dao = TestSessionDao()
@@ -617,6 +982,8 @@ class SoundsSyncCoordinatorTest {
         assertEquals(mapOf("id-1" to 42L), store2.loadJournaledUpdatedAt("accA"))
         assertEquals("accA", store2.lastAccountId())
         assertEquals("accA", store2.lastWipeableAccountId())
+        store2.removeConfirmed("accA", setOf("id-1"))
+        assertEquals(setOf("id-2"), NoBackupSyncedIdsStore(tmpFile).load("accA"))
       } finally {
         tmpFile.delete()
       }

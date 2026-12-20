@@ -8,6 +8,7 @@ import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.AppKeyResult
 import dev.antigravity.fluidengine.account.KeyPurpose
 import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.account.RemoteWipeSyncResult
 import dev.antigravity.fluidengine.foundation.SyncStatus
 import dev.antigravity.fluidengine.revisions.FluidVersion
 import dev.antigravity.fluidengine.revisions.FluidVersionChoice
@@ -43,12 +44,17 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +62,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -97,30 +104,41 @@ class AccountSyncHandle(
   private val deleter: () -> Unit = {},
 ) : Closeable {
   private val inFlightLock = Any()
-  private var inFlightCount = 0
-  private var drained: CompletableDeferred<Unit> = CompletableDeferred(Unit)
+  private val inFlight = HashSet<Job>()
 
   val isActive: Boolean get() = activeFlag.get()
 
-  internal fun tryEnterInFlight(): Boolean = synchronized(inFlightLock) {
-    if (!activeFlag.get()) return false
-    if (inFlightCount++ == 0) {
-      drained = CompletableDeferred()
+  /** Runs [block] as a cancellable in-flight pass; null when the handle is, or becomes, inactive. */
+  internal suspend fun <T : Any> runInFlight(block: suspend () -> T): T? = coroutineScope {
+    val pass = async(start = CoroutineStart.LAZY) { block() }
+    val entered = synchronized(inFlightLock) { activeFlag.get() && inFlight.add(pass) }
+    if (!entered) {
+      pass.cancel()
+      return@coroutineScope null
     }
-    true
+    // Only once it has really ended: a cancelled caller leaves here while the pass may still be using SQLite.
+    pass.invokeOnCompletion { synchronized(inFlightLock) { inFlight.remove(pass) } }
+    try {
+      pass.await()
+    } catch (e: CancellationException) {
+      currentCoroutineContext().ensureActive()
+      if (activeFlag.get()) throw e
+      null
+    }
   }
 
-  internal fun leaveInFlight() = synchronized(inFlightLock) {
-    if (inFlightCount > 0 && --inFlightCount == 0) {
-      drained.complete(Unit)
+  /**
+   * Marks this handle inactive, cancels any in-flight sync pass and awaits its end BEFORE SQLite is closed.
+   * Cancelling matters: during a remote wipe the engine holds its session lock, and a pass waiting for a
+   * token needs that same lock to return, so merely awaiting it would never finish.
+   */
+  internal suspend fun invalidateAndCancelInFlight() {
+    val passes = synchronized(inFlightLock) {
+      activeFlag.set(false)
+      inFlight.toList()
     }
-  }
-
-  /** Marks this handle inactive and awaits any in-flight sync pass BEFORE closing SQLite. */
-  internal suspend fun invalidateAndAwaitDrain() {
-    activeFlag.set(false)
-    val gate = synchronized(inFlightLock) { drained }
-    gate.await()
+    passes.forEach { it.cancel() }
+    passes.joinAll()
   }
 
   override fun close() {
@@ -144,6 +162,10 @@ interface SyncedIdsStore {
   fun addConfirmed(accountId: String, ids: Set<String>) {
     if (ids.isEmpty()) return
     save(accountId, load(accountId) + ids)
+  }
+  fun removeConfirmed(accountId: String, ids: Set<String>) {
+    if (ids.isEmpty()) return
+    save(accountId, load(accountId) - ids)
   }
   fun clear(accountId: String)
   fun loadJournaledUpdatedAt(accountId: String): Map<String, Long> = emptyMap()
@@ -245,6 +267,19 @@ internal class NoBackupSyncedIdsStore(private val file: File) : SyncedIdsStore {
       ensureLoadedLocked()
       val set = confirmedBySlug.getOrPut(slug(accountId)) { HashSet() }
       if (set.addAll(ids)) {
+        persistLocked()
+      }
+    }
+  }
+
+  override fun removeConfirmed(accountId: String, ids: Set<String>) {
+    if (ids.isEmpty()) return
+    synchronized(lock) {
+      ensureLoadedLocked()
+      val s = slug(accountId)
+      val set = confirmedBySlug[s] ?: return
+      if (set.removeAll(ids)) {
+        if (set.isEmpty()) confirmedBySlug.remove(s)
         persistLocked()
       }
     }
@@ -364,6 +399,8 @@ class SoundsSyncCoordinator(
   private val accountIdFlow: Flow<String?>,
   private val currentAccountId: () -> String?,
   private val refreshAccount: suspend () -> String?,
+  /** True only when the Store confirms [accountId] is signed in AND no remote wipe is left unfinished. */
+  private val confirmNoPendingWipe: suspend (accountId: String) -> Boolean,
   private val probeAppKey: suspend () -> AppKeyResult,
   private val syncedIdsStore: SyncedIdsStore,
   private val onPeriodicWorkChanged: (Boolean) -> Unit = {},
@@ -375,6 +412,8 @@ class SoundsSyncCoordinator(
 ) {
   /** Serializes account lifecycle transitions (always acquired BEFORE [lifecycleMutex], never inside it). */
   private val transitionMutex = Mutex()
+  private val handleCreationLock = Any()
+  private var activationRetryJob: Job? = null
   /** Short-lived mutex ONLY for local in-memory/Room/SQLite state — NEVER held across network or PampaAccount IPC. */
   private val lifecycleMutex = Mutex()
   private val activeHandleRef = AtomicReference<AccountSyncHandle?>(null)
@@ -412,9 +451,12 @@ class SoundsSyncCoordinator(
   val engine: FluidSync
     get() {
       activeHandleRef.get()?.takeIf { it.isActive }?.let { return it.engine }
-      val candidateId = currentAccountId() ?: syncedIdsStore.lastAccountId() ?: return signedOutFallbackEngine
-      synchronized(this) {
+      synchronized(handleCreationLock) {
         activeHandleRef.get()?.takeIf { it.isActive }?.let { return it.engine }
+        val candidateId = currentAccountId() ?: syncedIdsStore.lastAccountId() ?: return signedOutFallbackEngine
+        // An account that has not been activated yet must not sync: the previous one may still need a wipe.
+        val activated = syncedIdsStore.lastWipeableAccountId()
+        if (activated != null && activated != candidateId) return signedOutFallbackEngine
         val created = handleFactory(candidateId)
         activeHandleRef.set(created)
         return created.engine
@@ -431,14 +473,15 @@ class SoundsSyncCoordinator(
       var hadSignedInAccount = initialAccountId != null
       var lastObserved: String? = initialAccountId
       if (initialAccountId != null) {
-        onAccountChanged(initialAccountId, triggerSync = true)
+        activateOrRetry(initialAccountId)
       }
       accountIdFlow.distinctUntilChanged().collect { accountId ->
         if (accountId == lastObserved) return@collect
         lastObserved = accountId
+        activationRetryJob?.cancelAndJoin()
         if (accountId != null) {
           hadSignedInAccount = true
-          onAccountChanged(accountId, triggerSync = true)
+          activateOrRetry(accountId)
         } else if (hadSignedInAccount) {
           // Only cancel periodic sync on a real SignedIn -> SignedOut transition, never on cold-start NoStore.
           hadSignedInAccount = false
@@ -463,8 +506,56 @@ class SoundsSyncCoordinator(
     }
   }
 
-  private suspend fun onAccountChanged(accountId: String, triggerSync: Boolean) {
+  /**
+   * Activates [accountId], retrying with backoff while the Store cannot confirm it yet. The account id does
+   * not change when a pending wipe completes, so [accountIdFlow] alone would never trigger a second attempt.
+   */
+  private suspend fun activateOrRetry(accountId: String) {
+    if (onAccountChanged(accountId, triggerSync = true)) return
+    activationRetryJob = scope.launch(ioDispatcher) {
+      var waitMillis = ACTIVATION_RETRY_MIN_MILLIS
+      while (true) {
+        delay(waitMillis)
+        waitMillis = minOf(waitMillis * 2, ACTIVATION_RETRY_MAX_MILLIS)
+        if (currentAccountId() != accountId) continue
+        if (isActivated(accountId) || onAccountChanged(accountId, triggerSync = true)) return@launch
+      }
+    }
+  }
+
+  private fun isActivated(accountId: String): Boolean =
+    syncedIdsStore.lastWipeableAccountId() == accountId &&
+      activeHandleRef.get()?.let { it.accountId == accountId && it.isActive } == true
+
+  /**
+   * Activates [accountId]; false when it stays inactive.
+   *
+   * Activation hands every local session over to the account, and `lastWipeableAccountId` is the only record
+   * of whom a remote wipe is about. So a different account takes over only once the Store confirms that no
+   * wipe is unfinished: any later wipe then belongs to the account activated last.
+   */
+  private suspend fun onAccountChanged(accountId: String, triggerSync: Boolean): Boolean {
+    val previous = syncedIdsStore.lastWipeableAccountId()
+    if (previous != accountId) {
+      // Outside every lock: the Store may run handleRemoteWipe() before it answers.
+      val confirmed = try {
+        confirmNoPendingWipe(accountId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (t: Throwable) {
+        logWarn("Could not confirm the new account with the Store", t)
+        false
+      }
+      if (!confirmed) {
+        _availability.value = SyncAvailability.SignedOut
+        return false
+      }
+    }
     val swapped = transitionMutex.withLock {
+      // The account may have changed again while the Store was answering.
+      if (currentAccountId() != accountId) return false
+      val last = syncedIdsStore.lastWipeableAccountId()
+      if (last != null && last != accountId && last != previous) return false
       val prevToDrain = lifecycleMutex.withLock {
         val current = activeHandleRef.get()
         if (current != null && current.accountId == accountId && current.isActive) null else current
@@ -473,7 +564,7 @@ class SoundsSyncCoordinator(
         // Switching away from a different account -> cancel its queued WorkManager pass & drain in-flight syncs.
         onCancelUniqueWork()
         stopObserversForTransition()
-        prevToDrain.invalidateAndAwaitDrain()
+        prevToDrain.invalidateAndCancelInFlight()
       }
       lifecycleMutex.withLock {
         syncedIdsStore.setLastAccountId(accountId)
@@ -500,7 +591,7 @@ class SoundsSyncCoordinator(
     val avail = refreshAvailabilityInternal(accountId)
     onPeriodicWorkChanged(avail == SyncAvailability.Ready)
     if (avail == SyncAvailability.Ready) {
-      val handle = activeHandleRef.get()?.takeIf { it.accountId == accountId && it.isActive } ?: return
+      val handle = activeHandleRef.get()?.takeIf { it.accountId == accountId && it.isActive } ?: return true
       if (swapped) {
         runCatching { seedLocalSessionsToSpace(handle) }
       }
@@ -508,17 +599,16 @@ class SoundsSyncCoordinator(
         syncNow()
       }
     }
+    return true
   }
 
   private suspend fun detachActiveHandle(cancelPeriodic: Boolean) {
     transitionMutex.withLock {
       stopObserversForTransition()
-      val prev = lifecycleMutex.withLock { activeHandleRef.get() }
-      prev?.invalidateAndAwaitDrain()
+      // Clear lastAccountId (no cold background sync while signed out), but KEEP lastWipeableAccountId
+      // so a pending remote wipe callback arriving right after sign-out still cleans confirmed rows (H3).
+      takeHandleForClosing()?.invalidateAndCancelInFlight()
       lifecycleMutex.withLock {
-        // Clear lastAccountId (no cold background sync while signed out), but KEEP lastWipeableAccountId
-        // so a pending remote wipe callback arriving right after sign-out still cleans confirmed rows (H3).
-        syncedIdsStore.setLastAccountId(null)
         closeActiveHandleOnlyLocked()
         onResetSealer()
         lastReconciledDocs.clear()
@@ -530,6 +620,12 @@ class SoundsSyncCoordinator(
     if (cancelPeriodic) {
       onPeriodicWorkChanged(false)
     }
+  }
+
+  /** Stops [engine] from creating a signed-out handle again, then returns the one to close. */
+  private fun takeHandleForClosing(): AccountSyncHandle? = synchronized(handleCreationLock) {
+    syncedIdsStore.setLastAccountId(null)
+    activeHandleRef.get()
   }
 
   /** Cancels and joins [observerJob] OUTSIDE [lifecycleMutex] so an observer waiting on the mutex never deadlocks. */
@@ -599,9 +695,7 @@ class SoundsSyncCoordinator(
     try {
       val accountId = runCatching { refreshAccount() }.getOrElse { currentAccountId() } ?: return@withContext null
       // Ensure the active engine matches the refreshed account (detects background account switches!).
-      if (activeHandleRef.get()?.let { it.accountId != accountId || !it.isActive } != false) {
-        onAccountChanged(accountId, triggerSync = false)
-      }
+      if (!isActivated(accountId) && !onAccountChanged(accountId, triggerSync = false)) return@withContext null
       val avail = refreshAvailabilityInternal(accountId)
       onPeriodicWorkChanged(avail == SyncAvailability.Ready)
       if (avail != SyncAvailability.Ready) return@withContext null
@@ -617,24 +711,15 @@ class SoundsSyncCoordinator(
       } ?: return@withContext null
 
       // Step 2 (OUTSIDE lifecycleMutex!): run network pull+push while tracking handle in-flight.
-      if (!handle.tryEnterInFlight()) return@withContext null
-      val report = try {
-        handle.engine.space(SessionSyncMapper.SPACE_ID).sync()
-      } finally {
-        handle.leaveInFlight()
-      }
+      val report = handle.runInFlight { handle.engine.space(SessionSyncMapper.SPACE_ID).sync() }
+        ?: return@withContext null
 
       // Step 3 (under short-lived lifecycleMutex): validate handle still active before committing results.
       lifecycleMutex.withLock {
         if (activeHandleRef.get() !== handle || !handle.isActive) return@withLock report
         val targetSpace = handle.engine.space(SessionSyncMapper.SPACE_ID)
-        if (report.failure == null) {
-          val unreadable = report.unreadable.toSet()
-          val confirmed = targetSpace.state.value.records.keys.filterTo(HashSet()) { it !in unreadable }
-          if (confirmed.isNotEmpty()) {
-            syncedIdsStore.addConfirmed(accountId, confirmed)
-          }
-        }
+        // Confirmed ids are recorded by the relay from the server's own replies. A clean report does not mean
+        // every record was sent: the engine caps the push rounds of a pass and leaves the rest pending.
         reconcileFromSpaceLocked(handle, targetSpace, authoritativeFullResync = report.fullResync)
         publishConflictsLocked(handle, targetSpace.state.value.conflicts)
         report
@@ -688,33 +773,38 @@ class SoundsSyncCoordinator(
    *   closes SQLite WAL cleanly BEFORE deleting its files.
    * - Deletes ONLY server-confirmed finished sessions (`syncedIdsStore.load(accountId)`), NEVER
    *   active live recordings or unconfirmed pending local sessions.
-   * - Works even if sign-out ran first or on a cold start by falling back to `lastWipeableAccountId`.
+   * - Works even if sign-out ran first or on a cold start, through the persisted `lastWipeableAccountId`.
+   * - Since engine R37 an interrupted exit is finished even when someone is signed in again. The callback
+   *   carries no account id: [onAccountChanged] guarantees it is about the last activated account. If that
+   *   account is the one signed in now, its sessions belong here and nothing is deleted.
+   * - A failure propagates, so the engine keeps the exit pending and runs this again.
    */
   suspend fun handleRemoteWipe() = withContext(ioDispatcher) {
-    onCancelAllWork()
     transitionMutex.withLock {
+      val signedInId = currentAccountId()
+      val exitedId = syncedIdsStore.lastWipeableAccountId()
+        ?: activeHandleRef.get()?.accountId
+        ?: syncedIdsStore.lastAccountId()
+      if (signedInId != null && (exitedId == null || exitedId == signedInId)) return@withLock
+      onCancelAllWork()
       stopObserversForTransition()
-      val prevHandle = lifecycleMutex.withLock { activeHandleRef.get() }
-      prevHandle?.invalidateAndAwaitDrain()
+      val handle = takeHandleForClosing()
+      handle?.invalidateAndCancelInFlight()
       lifecycleMutex.withLock {
-        val handle = activeHandleRef.get() ?: prevHandle
-        val accountId = handle?.accountId
-          ?: currentAccountId()
-          ?: syncedIdsStore.lastAccountId()
-          ?: syncedIdsStore.lastWipeableAccountId()
-        val idsToDelete = if (accountId != null) syncedIdsStore.load(accountId) else emptySet()
-
         // Close SQLite WAL connection BEFORE deleting database files (M1).
         closeActiveHandleOnlyLocked()
-        if (idsToDelete.isNotEmpty()) {
-          repository.deleteFinishedBySyncIds(idsToDelete)
+        if (exitedId != null) {
+          // A session the signed-in account has too stays only in the exact revision that account knows. Any other
+          // revision may carry what the exited account wrote: it goes, and reconciliation restores the account's own.
+          val ownRevisions = signedInId?.let { syncedIdsStore.loadJournaledUpdatedAt(it) }.orEmpty()
+          val ownRows = repository.allFinishedRaw()
+            .filter { it.deletedAt == null && ownRevisions[it.syncId] == it.updatedAt }
+            .mapTo(HashSet()) { it.syncId }
+          repository.deleteFinishedBySyncIds(syncedIdsStore.load(exitedId) - ownRows)
+          if (handle?.accountId == exitedId) handle.deletePersistence() else onDeleteAccountPersistence(exitedId)
+          syncedIdsStore.clear(exitedId)
         }
-        handle?.let { runCatching { it.deletePersistence() } }
-        if (accountId != null) {
-          if (handle == null) runCatching { onDeleteAccountPersistence(accountId) }
-          syncedIdsStore.clear(accountId)
-        }
-        syncedIdsStore.setLastAccountId(null)
+        // Last on purpose: an interrupted wipe starts again from here with the same account.
         syncedIdsStore.setLastWipeableAccountId(null)
         onResetSealer()
         lastReconciledDocs.clear()
@@ -950,7 +1040,7 @@ class SoundsSyncCoordinator(
     lastReconciledDocs.keys.retainAll(records.keys)
 
     // Propagate explicit tombstones always; infer purged-missing rows ONLY after an authoritative fullResync (M2).
-    var knownSynced = syncedIdsStore.load(handle.accountId)
+    val knownSynced = syncedIdsStore.load(handle.accountId)
     val removedKnown = HashSet<String>()
     val localFinished = repository.allFinishedRaw()
     for (local in localFinished) {
@@ -967,10 +1057,8 @@ class SoundsSyncCoordinator(
         if (journaled.remove(syncId) != null) journaledDirty = true
       }
     }
-    if (removedKnown.isNotEmpty()) {
-      knownSynced = knownSynced - removedKnown
-      syncedIdsStore.save(handle.accountId, knownSynced)
-    }
+    // Only the removed ids: the relay may have confirmed others since [knownSynced] was read.
+    syncedIdsStore.removeConfirmed(handle.accountId, removedKnown)
     if (journaledDirty) {
       syncedIdsStore.saveJournaledUpdatedAt(handle.accountId, journaled)
     }
@@ -1018,12 +1106,20 @@ class SoundsSyncCoordinator(
 
   companion object {
     private const val TAG = "SoundsSyncCoordinator"
+    internal const val ACTIVATION_RETRY_MIN_MILLIS = 5_000L
+    private const val ACTIVATION_RETRY_MAX_MILLIS = 300_000L
     internal const val PAGE_SIZE = 50
     private const val META_FILE_NAME = "pampa_sounds_sync_meta.json"
 
     internal fun accountStoreSlug(accountId: String): String {
       val digest = MessageDigest.getInstance("SHA-256").digest(accountId.toByteArray(Charsets.UTF_8))
       return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun deleteSyncDatabase(app: Context, name: String) {
+      val file = File(app.noBackupFilesDir, name)
+      SQLiteDatabase.deleteDatabase(file)
+      check(!file.exists()) { "Sync database could not be deleted" }
     }
 
     fun create(
@@ -1071,7 +1167,7 @@ class SoundsSyncCoordinator(
             },
             deleter = {
               sealer.reset()
-              SQLiteDatabase.deleteDatabase(File(app.noBackupFilesDir, dbName))
+              deleteSyncDatabase(app, dbName)
             },
           )
         },
@@ -1080,6 +1176,11 @@ class SoundsSyncCoordinator(
         refreshAccount = {
           PampaAccount.refresh(app)
           (PampaAccount.state(app).value as? AccountState.SignedIn)?.profile?.id
+        },
+        confirmNoPendingWipe = { accountId ->
+          val result = PampaAccount.syncRemoteWipe(app)
+          val state = (result as? RemoteWipeSyncResult.Confirmed)?.state
+          (state as? AccountState.SignedIn)?.profile?.id == accountId
         },
         probeAppKey = { PampaAccount.appKey(app, KeyPurpose.APP) },
         syncedIdsStore = syncedIdsStore,
@@ -1103,8 +1204,7 @@ class SoundsSyncCoordinator(
           }
         },
         onDeleteAccountPersistence = { id ->
-          val dbName = "fluid_sync_${accountStoreSlug(id)}.db"
-          SQLiteDatabase.deleteDatabase(File(app.noBackupFilesDir, dbName))
+          deleteSyncDatabase(app, "fluid_sync_${accountStoreSlug(id)}.db")
         },
       )
     }

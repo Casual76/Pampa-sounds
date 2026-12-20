@@ -37,6 +37,7 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertInitialFocus
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
 import dev.antigravity.fluidengine.ui.fluid.FluidEngineLicenses
@@ -554,7 +555,7 @@ fun SettingsScreen(container: AppContainer) {
  * Shows validation errors only after a confirm attempt or IME Done so typing multi-digit values never flashes errors.
  */
 @Composable
-private fun CalibrationDialog(
+internal fun CalibrationDialog(
   currentReading: Double?,
   unit: String,
   onDismiss: () -> Unit,
@@ -603,6 +604,7 @@ private fun CalibrationDialog(
         onClick = ::submit,
       ),
     ),
+    initialFocus = FluidAlertInitialFocus.FirstControl,
   ) {
     Column(
       modifier = Modifier.fillMaxWidth(),

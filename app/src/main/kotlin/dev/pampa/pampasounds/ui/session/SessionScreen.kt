@@ -27,6 +27,7 @@ import dev.antigravity.fluidengine.revisions.FluidVersionChoiceSheet
 import dev.antigravity.fluidengine.sync.SyncResolution
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertInitialFocus
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
@@ -512,6 +513,7 @@ private fun NotesDialog(
       FluidAlertAction(stringResource(R.string.action_cancel), onClick = onDismiss),
       FluidAlertAction(stringResource(R.string.action_save), onClick = { onSave(text) }, emphasis = FluidAlertAction.Emphasis.Preferred),
     ),
+    initialFocus = FluidAlertInitialFocus.FirstControl,
   ) {
     FluidTextField(
       value = text,

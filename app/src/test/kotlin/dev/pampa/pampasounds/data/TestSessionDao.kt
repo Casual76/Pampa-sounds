@@ -101,7 +101,11 @@ internal class TestSessionDao : SessionDao {
     ids.forEach { markDeleted(it, deletedAt) }
   }
 
+  /** Runs inside a single-session delete, like something happening on another thread meanwhile. */
+  var duringDelete: () -> Unit = {}
+
   override suspend fun deleteSamplesFor(id: Long) {
+    duringDelete()
     samples.remove(id)
   }
 
@@ -148,7 +152,11 @@ internal class TestSessionDao : SessionDao {
     }
   }
 
+  /** Simulates a wipe interrupted midway. */
+  var failWipe = false
+
   override suspend fun deleteFinishedBySyncIds(syncIds: List<String>) {
+    if (failWipe) throw java.io.IOException("wipe interrupted")
     val set = syncIds.toSet()
     val toRemove = sessions.value.values.filter { it.endedAt != null && it.syncId in set }.map { it.id }
     for (id in toRemove) hardDelete(id)
