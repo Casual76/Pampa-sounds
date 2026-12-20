@@ -40,6 +40,7 @@ import dev.pampa.pampasounds.data.SessionMutation
 import dev.pampa.pampasounds.data.SessionRepository
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -49,6 +50,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -167,9 +169,19 @@ interface SyncedIdsStore {
     if (ids.isEmpty()) return
     save(accountId, load(accountId) - ids)
   }
-  fun clear(accountId: String)
-  fun loadJournaledUpdatedAt(accountId: String): Map<String, Long> = emptyMap()
-  fun saveJournaledUpdatedAt(accountId: String, timestamps: Map<String, Long>) {}
+  /** After a remote wipe: drops [accountId]'s confirmed ids. Its unsent sessions stay its own. */
+  fun forgetConfirmed(accountId: String)
+  /** Last mirrored Room revision per session. Having an entry here is what makes a session belong to the account. */
+  fun loadJournaledUpdatedAt(accountId: String): Map<String, Long>
+  /** Updates the revisions of sessions [accountId] already owns; the others keep theirs. */
+  fun saveJournaledUpdatedAt(accountId: String, timestamps: Map<String, Long>)
+  /**
+   * Makes [accountId] the owner of the [revisions] that have none, each starting at its revision.
+   * Throws when owners are not safely stored: whoever calls must not go on to send or store those sessions.
+   */
+  fun claim(accountId: String, revisions: Map<String, Long>)
+  /** Sessions that belong to any account other than [accountId]. */
+  fun claimedByOthers(accountId: String): Set<String>
   fun lastAccountId(): String? = null
   fun setLastAccountId(accountId: String?) {}
   fun lastWipeableAccountId(): String? = lastAccountId()
@@ -188,6 +200,8 @@ internal class NoBackupSyncedIdsStore(private val file: File) : SyncedIdsStore {
   private val journaledBySlug = HashMap<String, MutableMap<String, Long>>()
   private var lastAccount: String? = null
   private var lastWipeableAccount: String? = null
+  /** Why the last write failed; null when the file holds everything in memory. */
+  private var saveFailure: Throwable? = null
 
   private fun slug(accountId: String) = SoundsSyncCoordinator.accountStoreSlug(accountId)
 
@@ -211,6 +225,24 @@ internal class NoBackupSyncedIdsStore(private val file: File) : SyncedIdsStore {
       }
       journaledBySlug[k] = map
     }
+    keepOneOwnerLocked()
+  }
+
+  /**
+   * Up to `1.2.0` on engine R36 a session could be recorded under several accounts. It stays with the one that mirrored
+   * the latest revision, because that is what Room holds; the others still have their own version on their server.
+   */
+  private fun keepOneOwnerLocked() {
+    val active = lastWipeableAccount?.let(::slug)
+    val owners = HashMap<String, String>()
+    for ((s, revisions) in journaledBySlug) {
+      for ((id, revision) in revisions) {
+        val owner = owners[id]
+        val ownerRevision = owner?.let { journaledBySlug.getValue(it).getValue(id) }
+        if (ownerRevision == null || revision > ownerRevision || (revision == ownerRevision && s == active)) owners[id] = s
+      }
+    }
+    for ((s, revisions) in journaledBySlug) revisions.keys.retainAll { owners[it] == s }
   }
 
   private fun persistLocked() {
@@ -246,7 +278,7 @@ internal class NoBackupSyncedIdsStore(private val file: File) : SyncedIdsStore {
         file.writeText(payload, Charsets.UTF_8)
         tmp.delete()
       }
-    }
+    }.also { saveFailure = it.exceptionOrNull() }
   }
 
   override fun load(accountId: String): Set<String> = synchronized(lock) {
@@ -292,16 +324,34 @@ internal class NoBackupSyncedIdsStore(private val file: File) : SyncedIdsStore {
 
   override fun saveJournaledUpdatedAt(accountId: String, timestamps: Map<String, Long>) = synchronized(lock) {
     ensureLoadedLocked()
-    val s = slug(accountId)
-    if (timestamps.isEmpty()) journaledBySlug.remove(s) else journaledBySlug[s] = HashMap(timestamps)
+    if (timestamps.isEmpty()) return@synchronized
+    journaledBySlug.getOrPut(slug(accountId)) { HashMap() }.putAll(timestamps)
     persistLocked()
   }
 
-  override fun clear(accountId: String) = synchronized(lock) {
+  override fun claim(accountId: String, revisions: Map<String, Long>) = synchronized(lock) {
+    ensureLoadedLocked()
+    val free = revisions.filterKeys { id -> journaledBySlug.values.none { id in it } }
+    journaledBySlug.getOrPut(slug(accountId)) { HashMap() }.putAll(free)
+    if (free.isNotEmpty() || saveFailure != null) persistLocked()
+    saveFailure?.let { throw IOException("Session owners could not be saved", it) }
+    Unit
+  }
+
+  override fun claimedByOthers(accountId: String): Set<String> = synchronized(lock) {
     ensureLoadedLocked()
     val s = slug(accountId)
-    confirmedBySlug.remove(s)
-    journaledBySlug.remove(s)
+    journaledBySlug.filterKeys { it != s }.values.flatMapTo(HashSet()) { it.keys }
+  }
+
+  override fun forgetConfirmed(accountId: String) = synchronized(lock) {
+    ensureLoadedLocked()
+    val s = slug(accountId)
+    val confirmed = confirmedBySlug.remove(s).orEmpty()
+    journaledBySlug[s]?.let { journaled ->
+      journaled.keys.removeAll(confirmed)
+      if (journaled.isEmpty()) journaledBySlug.remove(s)
+    }
     persistLocked()
   }
 
@@ -388,6 +438,9 @@ data class SessionConflictItem(
  * - **Exact revision outbox & optimistic Room reconcile:** mutations carry their exact committed
  *   Room `updatedAt`, and remote upserts use optimistic revision checks so concurrent local edits
  *   are never lost or marked synced prematurely.
+ * - **One owner per session:** a session belongs to the account signed in when its recording starts (or is imported), else
+ *   to the first one that mirrors it. The owner is stored before Room or the server get the session. Other accounts on the
+ *   same device never upload, overwrite, delete or wipe it.
  * - **Confirmed-only remote wipe & no-backup metadata:** only server-confirmed finished sessions
  *   are wiped on `PampaAccount.onWiped` (never live recordings or unsent local sessions), and sync
  *   metadata lives in `noBackupFilesDir` alongside `SqliteSyncStore`.
@@ -421,6 +474,10 @@ class SoundsSyncCoordinator(
   private var accountJob: Job? = null
   private var outboxJob: Job? = null
   private val lastReconciledDocs = HashMap<String, SyncDocument>()
+
+  init {
+    repository.claimNewSessions = ::claimNewSessions
+  }
 
   private val _syncStatus = MutableStateFlow(SyncStatus())
   val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
@@ -530,8 +587,8 @@ class SoundsSyncCoordinator(
   /**
    * Activates [accountId]; false when it stays inactive.
    *
-   * Activation hands every local session over to the account, and `lastWipeableAccountId` is the only record
-   * of whom a remote wipe is about. So a different account takes over only once the Store confirms that no
+   * Activation hands every local session without an owner over to the account, and `lastWipeableAccountId` is the
+   * only record of whom a remote wipe is about. So a different account takes over only once the Store confirms that no
    * wipe is unfinished: any later wipe then belongs to the account activated last.
    */
   private suspend fun onAccountChanged(accountId: String, triggerSync: Boolean): Boolean {
@@ -760,7 +817,12 @@ class SoundsSyncCoordinator(
           }
         }
       }
-      reconcileFromSpaceLocked(handle, targetSpace, authoritativeFullResync = false)
+      try {
+        reconcileFromSpaceLocked(handle, targetSpace, authoritativeFullResync = false)
+      } catch (e: IOException) {
+        // The choice is already in the space: the next pass brings it to Room.
+        logWarn("Could not store session owners after resolving a conflict", e)
+      }
       publishConflictsLocked(handle, targetSpace.state.value.conflicts)
       result
     }
@@ -794,15 +856,11 @@ class SoundsSyncCoordinator(
         // Close SQLite WAL connection BEFORE deleting database files (M1).
         closeActiveHandleOnlyLocked()
         if (exitedId != null) {
-          // A session the signed-in account has too stays only in the exact revision that account knows. Any other
-          // revision may carry what the exited account wrote: it goes, and reconciliation restores the account's own.
-          val ownRevisions = signedInId?.let { syncedIdsStore.loadJournaledUpdatedAt(it) }.orEmpty()
-          val ownRows = repository.allFinishedRaw()
-            .filter { it.deletedAt == null && ownRevisions[it.syncId] == it.updatedAt }
-            .mapTo(HashSet()) { it.syncId }
-          repository.deleteFinishedBySyncIds(syncedIdsStore.load(exitedId) - ownRows)
+          repository.deleteFinishedBySyncIds(
+            syncedIdsStore.load(exitedId) - syncedIdsStore.claimedByOthers(exitedId),
+          )
           if (handle?.accountId == exitedId) handle.deletePersistence() else onDeleteAccountPersistence(exitedId)
-          syncedIdsStore.clear(exitedId)
+          syncedIdsStore.forgetConfirmed(exitedId)
         }
         // Last on purpose: an interrupted wipe starts again from here with the same account.
         syncedIdsStore.setLastWipeableAccountId(null)
@@ -816,35 +874,42 @@ class SoundsSyncCoordinator(
   }
 
   private fun recordJournaledUpdatedAt(accountId: String, syncId: String, updatedAt: Long) {
-    val current = syncedIdsStore.loadJournaledUpdatedAt(accountId)
-    val prev = current[syncId]
-    if (prev != null && updatedAt <= prev) return
-    val next = HashMap(current)
-    next[syncId] = updatedAt
-    syncedIdsStore.saveJournaledUpdatedAt(accountId, next)
+    val prev = syncedIdsStore.loadJournaledUpdatedAt(accountId)[syncId]
+    if (prev == null || updatedAt > prev) syncedIdsStore.saveJournaledUpdatedAt(accountId, mapOf(syncId to updatedAt))
   }
 
-  private fun removeJournaledUpdatedAt(accountId: String, syncIds: Collection<String>) {
-    if (syncIds.isEmpty()) return
-    val current = syncedIdsStore.loadJournaledUpdatedAt(accountId)
-    if (syncIds.none { it in current }) return
-    val next = HashMap(current)
-    syncIds.forEach { next.remove(it) }
-    syncedIdsStore.saveJournaledUpdatedAt(accountId, next)
+  /**
+   * Gives new sessions to the account signed in now, which may not be the one being synced: while the Store cannot
+   * confirm a new account, the previous handle is still there. Revision 0 leaves all of them still to be mirrored.
+   */
+  private suspend fun claimNewSessions(syncIds: List<String>) {
+    val accountId = currentAccountId() ?: return
+    try {
+      withContext(ioDispatcher) { syncedIdsStore.claim(accountId, syncIds.associateWith { 0L }) }
+    } catch (e: IOException) {
+      // A measurement is never lost because of sync: the owner stays in memory and the next claim stores it.
+      logWarn("Could not store the owner of a new session", e)
+    }
   }
+
+  /** Starting revision of a session being claimed: its own when [doc] is at least as recent, else 0 (still to be mirrored). */
+  private fun claimRevision(updatedAt: Long?, doc: SyncDocument?): Long =
+    if (updatedAt != null && doc != null && updatedAt <= doc.latestStamp.millis) updatedAt else 0L
 
   private suspend fun handleLocalMutation(mutation: SessionMutation) {
     lifecycleMutex.withLock {
       val handle = activeHandleRef.get()?.takeIf { it.isActive } ?: return@withLock
       if (_availability.value != SyncAvailability.Ready) return@withLock
+      val foreign = syncedIdsStore.claimedByOthers(handle.accountId)
       val targetSpace = handle.engine.space(SessionSyncMapper.SPACE_ID)
       targetSpace.load()
       when (mutation) {
         is SessionMutation.Upserted -> {
-          val session = repository.getById(mutation.sessionId) ?: return@withLock
+          val session = repository.getById(mutation.sessionId)?.takeIf { it.syncId !in foreign } ?: return@withLock
           writeFullSessionToSpace(handle.accountId, targetSpace, session, committedAt = minOf(session.updatedAt, mutation.updatedAt))
         }
         is SessionMutation.Renamed -> {
+          if (mutation.syncId in foreign) return@withLock
           val existingDoc = targetSpace.document(mutation.syncId)
           if (existingDoc == null || SessionSyncMapper.readScalars(mutation.syncId, existingDoc) == null) {
             val session = repository.getBySyncIdRaw(mutation.syncId)?.takeIf { it.deletedAt == null } ?: return@withLock
@@ -856,6 +921,7 @@ class SoundsSyncCoordinator(
           }
         }
         is SessionMutation.NotesUpdated -> {
+          if (mutation.syncId in foreign) return@withLock
           val existingDoc = targetSpace.document(mutation.syncId)
           if (existingDoc == null || SessionSyncMapper.readScalars(mutation.syncId, existingDoc) == null) {
             val session = repository.getBySyncIdRaw(mutation.syncId)?.takeIf { it.deletedAt == null } ?: return@withLock
@@ -866,6 +932,7 @@ class SoundsSyncCoordinator(
           }
         }
         is SessionMutation.Recalibrated -> {
+          if (mutation.syncId in foreign) return@withLock
           val existingDoc = targetSpace.document(mutation.syncId)
           if (existingDoc == null || SessionSyncMapper.readScalars(mutation.syncId, existingDoc) == null) {
             val session = repository.getBySyncIdRaw(mutation.syncId)?.takeIf { it.deletedAt == null } ?: return@withLock
@@ -879,9 +946,8 @@ class SoundsSyncCoordinator(
         }
         is SessionMutation.Deleted -> {
           for (syncId in mutation.syncIds) {
-            targetSpace.delete(syncId)
+            if (syncId !in foreign) targetSpace.delete(syncId)
           }
-          removeJournaledUpdatedAt(handle.accountId, mutation.syncIds)
         }
       }
     }
@@ -894,6 +960,9 @@ class SoundsSyncCoordinator(
     committedAt: Long = session.updatedAt,
   ) {
     if (session.endedAt == null || session.syncId.isBlank()) return
+    // Nobody's yet: only the account signed in now may take it.
+    if (session.syncId !in syncedIdsStore.loadJournaledUpdatedAt(accountId) && currentAccountId() != accountId) return
+    syncedIdsStore.claim(accountId, mapOf(session.syncId to 0L))
     val stats = repository.statsFor(session.id)
     val samples = repository.samples(session.id)
     targetSpace.edit(session.syncId) {
@@ -913,61 +982,61 @@ class SoundsSyncCoordinator(
   }
 
   private suspend fun seedLocalSessionsToSpaceLocked(handle: AccountSyncHandle, targetSpace: SyncSpace) {
+    val all = repository.allFinishedRaw()
+    // Checked after the snapshot: a session recorded once another account is signed in is never in it.
+    if (currentAccountId() != handle.accountId) return
+    // Stored before anything can be sent: an interrupted seed must not leave sent sessions without an owner.
+    syncedIdsStore.claim(
+      handle.accountId,
+      all.filter { it.deletedAt == null && it.syncId.isNotBlank() }
+        .associate { it.syncId to claimRevision(it.updatedAt, targetSpace.document(it.syncId)) },
+    )
+    val foreign = syncedIdsStore.claimedByOthers(handle.accountId)
     val journaled = HashMap(syncedIdsStore.loadJournaledUpdatedAt(handle.accountId))
     var journaledDirty = false
-    val all = repository.allFinishedRaw()
-    for (session in all) {
-      val syncId = session.syncId.takeIf { it.isNotBlank() } ?: continue
-      val existingDoc = targetSpace.document(syncId)
-      if (session.deletedAt != null) {
-        if (existingDoc != null && !existingDoc.isDeleted) {
-          targetSpace.delete(syncId)
+    try {
+      for (session in all) {
+        val syncId = session.syncId.takeIf { it.isNotBlank() && it !in foreign } ?: continue
+        val existingDoc = targetSpace.document(syncId)
+        if (session.deletedAt != null) {
+          if (existingDoc != null && !existingDoc.isDeleted) {
+            targetSpace.delete(syncId)
+          }
+          continue
         }
-        if (journaled.remove(syncId) != null) journaledDirty = true
-        continue
-      }
-      val existingScalars = existingDoc?.let { SessionSyncMapper.readScalars(syncId, it) }
-      if (existingDoc == null || (!existingDoc.isDeleted && existingScalars == null)) {
-        // Missing or corrupted partial doc -> write complete session (never infer deletion without authoritative fullResync!).
-        val stats = repository.statsFor(session.id)
-        val samples = repository.samples(session.id)
-        targetSpace.edit(syncId) {
-          SessionSyncMapper.writeFullSession(this, session, stats, samples)
-        }
-        journaled[syncId] = session.updatedAt
-        journaledDirty = true
-      } else if (!existingDoc.isDeleted && existingScalars != null) {
-        val lastJournaled = journaled[syncId]
-        val hasLocalEdit = if (lastJournaled != null) {
-          session.updatedAt > lastJournaled
-        } else {
-          session.updatedAt > existingDoc.latestStamp.millis
-        }
-        if (hasLocalEdit) {
-          val cleanName = SessionSyncMapper.sanitizeName(session.name)
-          val cleanNotes = SessionSyncMapper.sanitizeNotes(session.notes)
-          val nameChanged = cleanName != existingScalars.name
-          val notesChanged = cleanNotes != existingScalars.notes
-          val offsetChanged = abs(session.offsetDb - existingScalars.offsetDb) > 1e-6
-          if (nameChanged || notesChanged || offsetChanged) {
-            targetSpace.edit(syncId) {
-              if (nameChanged) SessionSyncMapper.writeRename(this, cleanName)
-              if (notesChanged) SessionSyncMapper.writeNotes(this, cleanNotes)
-              if (offsetChanged) {
-                SessionSyncMapper.writeRecalibration(this, session.offsetDb, session.doseNiosh, session.doseOsha)
-              }
-            }
+        val existingScalars = existingDoc?.let { SessionSyncMapper.readScalars(syncId, it) }
+        if (existingDoc == null || (!existingDoc.isDeleted && existingScalars == null)) {
+          // Missing or corrupted partial doc -> write complete session (never infer deletion without authoritative fullResync!).
+          val stats = repository.statsFor(session.id)
+          val samples = repository.samples(session.id)
+          targetSpace.edit(syncId) {
+            SessionSyncMapper.writeFullSession(this, session, stats, samples)
           }
           journaled[syncId] = session.updatedAt
           journaledDirty = true
-        } else if (lastJournaled == null) {
-          journaled[syncId] = session.updatedAt
-          journaledDirty = true
+        } else if (!existingDoc.isDeleted && existingScalars != null) {
+          if (session.updatedAt > journaled.getValue(syncId)) {
+            val cleanName = SessionSyncMapper.sanitizeName(session.name)
+            val cleanNotes = SessionSyncMapper.sanitizeNotes(session.notes)
+            val nameChanged = cleanName != existingScalars.name
+            val notesChanged = cleanNotes != existingScalars.notes
+            val offsetChanged = abs(session.offsetDb - existingScalars.offsetDb) > 1e-6
+            if (nameChanged || notesChanged || offsetChanged) {
+              targetSpace.edit(syncId) {
+                if (nameChanged) SessionSyncMapper.writeRename(this, cleanName)
+                if (notesChanged) SessionSyncMapper.writeNotes(this, cleanNotes)
+                if (offsetChanged) {
+                  SessionSyncMapper.writeRecalibration(this, session.offsetDb, session.doseNiosh, session.doseOsha)
+                }
+              }
+            }
+            journaled[syncId] = session.updatedAt
+            journaledDirty = true
+          }
         }
       }
-    }
-    if (journaledDirty) {
-      syncedIdsStore.saveJournaledUpdatedAt(handle.accountId, journaled)
+    } finally {
+      if (journaledDirty) syncedIdsStore.saveJournaledUpdatedAt(handle.accountId, journaled)
     }
   }
 
@@ -983,59 +1052,71 @@ class SoundsSyncCoordinator(
     authoritativeFullResync: Boolean,
   ) {
     val records = targetSpace.state.value.records
+    val foreign = syncedIdsStore.claimedByOthers(handle.accountId)
+    val owned = syncedIdsStore.loadJournaledUpdatedAt(handle.accountId)
+    // Stored before Room changes: an interrupted pass must not leave received sessions without an owner.
+    syncedIdsStore.claim(
+      handle.accountId,
+      records.filterKeys { it !in foreign && it !in owned }
+        .mapValues { (syncId, doc) -> claimRevision(repository.getBySyncIdRaw(syncId)?.updatedAt, doc) },
+    )
     val journaled = HashMap(syncedIdsStore.loadJournaledUpdatedAt(handle.accountId))
     var journaledDirty = false
-    for ((syncId, doc) in records) {
-      if (lastReconciledDocs[syncId] == doc) continue
-      val scalars = SessionSyncMapper.readScalars(syncId, doc) ?: continue
-      val existing = repository.getBySyncIdRaw(syncId)
-      if (existing != null && existing.deletedAt != null) {
-        lastReconciledDocs[syncId] = doc
-        continue
-      }
-      val lastJournaled = journaled[syncId]
-      val hasPendingLocalEdit = existing != null && (
-        if (lastJournaled != null) existing.updatedAt > lastJournaled else existing.updatedAt > doc.latestStamp.millis
-        )
-      if (hasPendingLocalEdit) {
-        continue
-      }
-      val unchanged = existing != null &&
-        existing.endedAt == scalars.endedAt &&
-        existing.name == scalars.name &&
-        existing.notes == scalars.notes &&
-        abs(existing.offsetDb - scalars.offsetDb) <= 1e-6 &&
-        existing.durationSeconds == scalars.durationSeconds &&
-        existing.peakDbfs == scalars.peakDbfs &&
-        existing.doseNiosh == scalars.doseNiosh &&
-        existing.doseOsha == scalars.doseOsha &&
-        existing.bandsDbfs == scalars.bandsDbfs
-      if (unchanged) {
-        if (lastJournaled != existing.updatedAt) {
-          journaled[syncId] = existing.updatedAt
-          journaledDirty = true
+    try {
+      for ((syncId, doc) in records) {
+        if (syncId in foreign || lastReconciledDocs[syncId] == doc) continue
+        val scalars = SessionSyncMapper.readScalars(syncId, doc) ?: continue
+        val existing = repository.getBySyncIdRaw(syncId)
+        if (existing != null && existing.deletedAt != null) {
+          lastReconciledDocs[syncId] = doc
+          continue
         }
-        lastReconciledDocs[syncId] = doc
-        continue
+        val lastJournaled = journaled.getValue(syncId)
+        if (existing != null && existing.updatedAt > lastJournaled) {
+          continue
+        }
+        val unchanged = existing != null &&
+          existing.endedAt == scalars.endedAt &&
+          existing.name == scalars.name &&
+          existing.notes == scalars.notes &&
+          abs(existing.offsetDb - scalars.offsetDb) <= 1e-6 &&
+          existing.durationSeconds == scalars.durationSeconds &&
+          existing.peakDbfs == scalars.peakDbfs &&
+          existing.doseNiosh == scalars.doseNiosh &&
+          existing.doseOsha == scalars.doseOsha &&
+          existing.bandsDbfs == scalars.bandsDbfs
+        if (unchanged) {
+          if (lastJournaled != existing.updatedAt) {
+            journaled[syncId] = existing.updatedAt
+            journaledDirty = true
+          }
+          lastReconciledDocs[syncId] = doc
+          continue
+        }
+        val needsStats = existing == null || repository.statsFor(existing.id).isEmpty()
+        val needsSamples = existing == null || repository.samples(existing.id).isEmpty()
+        val stats = if (needsStats) SessionSyncMapper.decodeStatsOnly(doc) else emptyList()
+        val samples = if (needsSamples) SessionSyncMapper.decodeSamplesOnly(doc) else emptyList()
+        // The exact revision Room stores. Reading it back could pick up an edit made meanwhile and hide it from sync.
+        val appliedUpdatedAt = maxOf(repository.nowMillis(), (existing?.updatedAt ?: 0L) + 1L)
+        val session = with(SessionSyncMapper) { scalars.toSessionEntity(syncId).copy(updatedAt = appliedUpdatedAt) }
+        // Room and its recorded revision change together, or the row would later look like a local edit.
+        withContext(NonCancellable) {
+          val appliedId = repository.applyRemoteUpsert(
+            session = session,
+            stats = stats,
+            samples = samples,
+            expectedUpdatedAt = existing?.updatedAt,
+          )
+          if (appliedId != null) {
+            journaled[syncId] = appliedUpdatedAt
+            journaledDirty = true
+            lastReconciledDocs[syncId] = doc
+          }
+        }
       }
-      val needsStats = existing == null || repository.statsFor(existing.id).isEmpty()
-      val needsSamples = existing == null || repository.samples(existing.id).isEmpty()
-      val stats = if (needsStats) SessionSyncMapper.decodeStatsOnly(doc) else emptyList()
-      val samples = if (needsSamples) SessionSyncMapper.decodeSamplesOnly(doc) else emptyList()
-      val appliedUpdatedAt = repository.nowMillis()
-      val session = with(SessionSyncMapper) { scalars.toSessionEntity(syncId).copy(updatedAt = appliedUpdatedAt) }
-      val appliedId = repository.applyRemoteUpsert(
-        session = session,
-        stats = stats,
-        samples = samples,
-        expectedUpdatedAt = existing?.updatedAt,
-      )
-      if (appliedId != null) {
-        val committedRow = repository.getBySyncIdRaw(syncId)
-        journaled[syncId] = committedRow?.updatedAt ?: appliedUpdatedAt
-        journaledDirty = true
-        lastReconciledDocs[syncId] = doc
-      }
+    } finally {
+      if (journaledDirty) syncedIdsStore.saveJournaledUpdatedAt(handle.accountId, journaled)
     }
     lastReconciledDocs.keys.retainAll(records.keys)
 
@@ -1045,7 +1126,7 @@ class SoundsSyncCoordinator(
     val localFinished = repository.allFinishedRaw()
     for (local in localFinished) {
       if (local.deletedAt != null) continue
-      val syncId = local.syncId.takeIf { it.isNotBlank() } ?: continue
+      val syncId = local.syncId.takeIf { it.isNotBlank() && it !in foreign } ?: continue
       if (syncId in records) continue
       val doc = targetSpace.document(syncId)
       val deletedByTombstone = doc != null && doc.isDeleted
@@ -1054,14 +1135,10 @@ class SoundsSyncCoordinator(
         val deletedAt = doc?.deleted?.millis?.takeIf { it > 0L } ?: repository.nowMillis()
         repository.applyRemoteDelete(syncId, deletedAt)
         removedKnown += syncId
-        if (journaled.remove(syncId) != null) journaledDirty = true
       }
     }
     // Only the removed ids: the relay may have confirmed others since [knownSynced] was read.
     syncedIdsStore.removeConfirmed(handle.accountId, removedKnown)
-    if (journaledDirty) {
-      syncedIdsStore.saveJournaledUpdatedAt(handle.accountId, journaled)
-    }
   }
 
   private suspend fun publishConflictsLocked(handle: AccountSyncHandle, rawConflicts: List<SyncConflict>) {
@@ -1070,8 +1147,9 @@ class SoundsSyncCoordinator(
       return
     }
     val node = handle.engine.node
+    val foreign = syncedIdsStore.claimedByOthers(handle.accountId)
     val items = rawConflicts.mapNotNull { conflict ->
-      if (conflict.versions.size < 2) return@mapNotNull null
+      if (conflict.versions.size < 2 || conflict.recordId in foreign) return@mapNotNull null
       val local = repository.getBySyncIdRaw(conflict.recordId)
       if (local?.deletedAt != null) return@mapNotNull null
       SessionConflictItem(

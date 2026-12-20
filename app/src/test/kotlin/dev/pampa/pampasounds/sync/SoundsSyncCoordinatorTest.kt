@@ -53,27 +53,6 @@ class SoundsSyncCoordinatorTest {
     runCurrent()
   }
 
-  private class InMemorySyncedIdsStore : SyncedIdsStore {
-    private val map = HashMap<String, Set<String>>()
-    private val journaled = HashMap<String, Map<String, Long>>()
-    private var lastAccount: String? = null
-    private var lastWipeable: String? = null
-    override fun load(accountId: String): Set<String> = map[accountId].orEmpty()
-    override fun save(accountId: String, ids: Set<String>) { map[accountId] = ids.toSet() }
-    override fun loadJournaledUpdatedAt(accountId: String): Map<String, Long> = journaled[accountId].orEmpty()
-    override fun saveJournaledUpdatedAt(accountId: String, timestamps: Map<String, Long>) {
-      journaled[accountId] = timestamps.toMap()
-    }
-    override fun clear(accountId: String) {
-      map.remove(accountId)
-      journaled.remove(accountId)
-    }
-    override fun lastAccountId(): String? = lastAccount
-    override fun setLastAccountId(accountId: String?) { lastAccount = accountId }
-    override fun lastWipeableAccountId(): String? = lastWipeable
-    override fun setLastWipeableAccountId(accountId: String?) { lastWipeable = accountId }
-  }
-
   private class DeviceHarness(
     val node: String,
     val relaysByAccount: Map<String, MemorySyncRelay>,
@@ -83,11 +62,32 @@ class SoundsSyncCoordinatorTest {
     var now: Long,
     initialAccountId: String? = "accA",
     var keyOverride: (() -> AppKeyResult)? = null,
+    syncMeta: String? = null,
   ) {
     val dao = TestSessionDao()
     val repo = SessionRepository(dao, clock = { now })
     val accountIdFlow = MutableStateFlow(initialAccountId)
-    val syncedIds = InMemorySyncedIdsStore()
+    private val metaDir = java.nio.file.Files.createTempDirectory("pampa-sync-meta").toFile().apply { deleteOnExit() }
+    val metaFile = java.io.File(metaDir, "meta.json").apply {
+      syncMeta?.let { writeText(it) }
+      deleteOnExit()
+    }
+    val syncedIds = NoBackupSyncedIdsStore(metaFile)
+
+    /** What the app finds if its process dies now and starts again. */
+    fun storedMeta() = NoBackupSyncedIdsStore(metaFile)
+
+    /** While [failing], the metadata file cannot be written. */
+    fun breakMetaWrites(failing: Boolean) {
+      if (failing) {
+        metaDir.deleteRecursively()
+        metaDir.writeText("not a directory")
+      } else {
+        metaDir.delete()
+        metaDir.mkdirs()
+      }
+    }
+
     val storesByAccount = HashMap<String, InMemorySyncStore>()
     val closedAccounts = mutableListOf<String>()
     val deletedAccounts = mutableListOf<String>()
@@ -411,9 +411,10 @@ class SoundsSyncCoordinatorTest {
 
     assertTrue("Account A store must be closed on switch", "accA" in device.closedAccounts)
     assertEquals(setOf("accA", "accB"), device.storesByAccount.keys)
-    // Room session survives account switch intact and syncs cleanly under B's fresh store without seal errors.
+    // Room session survives account switch intact, but it is A's: B's fresh store syncs without it.
     assertNotNull(device.repo.getById(id1))
     assertNull(device.coordinator.syncNow()!!.failure)
+    assertNull(device.coordinator.engine.space(SessionSyncMapper.SPACE_ID).document("s-a1"))
   }
 
   @Test
@@ -692,73 +693,393 @@ class SoundsSyncCoordinatorTest {
     assertEquals(SyncAvailability.Ready, device.coordinator.availability.value)
   }
 
-  @Test
-  fun `wiping account A keeps the sessions that are also confirmed on the account now signed in`() = runTest {
-    val dispatcher = StandardTestDispatcher(testScheduler)
-    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
-    val keys = mapOf("accA" to keyAccountA, "accB" to keyAccountB)
-    val device = DeviceHarness("phoneA", relays, keys, this, dispatcher, now = 1_700_000_000_000L)
+  private fun TestScope.twoAccountDevice(
+    node: String,
+    relays: Map<String, MemorySyncRelay>,
+    initialAccountId: String?,
+  ) = DeviceHarness(
+    node, relays, mapOf("accA" to keyAccountA, "accB" to keyAccountB), this, StandardTestDispatcher(testScheduler),
+    now = 1_700_000_000_000L, initialAccountId = initialAccountId,
+  )
 
-    device.coordinator.start()
+  private fun TestScope.switchTo(device: DeviceHarness, accountId: String?) {
+    device.accountIdFlow.value = accountId
     drainAll()
-    val shared = device.repo.saveImportedBatch(listOf(buildSession("shared", sampleCount = 5))).single()
-    drainAll()
-    assertNull(device.coordinator.syncNow()!!.failure)
-    device.accountIdFlow.value = "accB"
-    drainAll()
-    assertNull(device.coordinator.syncNow()!!.failure)
-    device.accountIdFlow.value = "accA"
-    drainAll()
-    val onlyA = device.repo.saveImportedBatch(listOf(buildSession("only-a", sampleCount = 5))).single()
-    drainAll()
-    assertNull(device.coordinator.syncNow()!!.failure)
-    device.accountIdFlow.value = null
-    drainAll()
+  }
 
-    device.exitPending = true
-    device.accountIdFlow.value = "accB"
+  /** What a brand new device signed in to [accountId] receives from the server. */
+  private suspend fun TestScope.seenByNewDevice(relays: Map<String, MemorySyncRelay>, accountId: String): Map<String, String?> {
+    val fresh = twoAccountDevice("fresh${accountId}${testScheduler.currentTime}", relays, accountId)
+    fresh.coordinator.start()
     drainAll()
-
-    assertNotNull("Also confirmed on B: it is B's session too", device.dao.rawSession(shared))
-    assertNull("Confirmed on A only: wiped", device.dao.rawSession(onlyA))
-    assertEquals(listOf("accA"), device.deletedAccounts)
-    assertEquals(setOf("shared"), device.syncedIds.load("accB"))
+    assertNull(fresh.coordinator.syncNow()!!.failure)
+    drainAll()
+    return fresh.dao.allRawSessions().filter { it.deletedAt == null }.associate { it.syncId to it.notes }
   }
 
   @Test
-  fun `wiping account A never leaves B a note that A added to a shared session`() = runTest {
-    val dispatcher = StandardTestDispatcher(testScheduler)
+  fun `a session stays with its account, and an edit made under another one reaches only its owner`() = runTest {
     val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
-    val keys = mapOf("accA" to keyAccountA, "accB" to keyAccountB)
-    val device = DeviceHarness("phoneA", relays, keys, this, dispatcher, now = 1_700_000_000_000L, initialAccountId = "accB")
-
+    val device = twoAccountDevice("phone", relays, "accB")
     device.coordinator.start()
     drainAll()
-    val shared = device.repo.saveImportedBatch(listOf(buildSession("shared", notes = "Common", sampleCount = 5))).single()
+    val ofB = device.repo.saveImportedBatch(listOf(buildSession("of-b", notes = "Common", sampleCount = 5))).single()
     drainAll()
     assertNull(device.coordinator.syncNow()!!.failure)
-    device.accountIdFlow.value = "accA"
-    drainAll()
+
+    switchTo(device, "accA")
     device.now += 10_000L
-    device.repo.updateNotes(shared, "Private to A")
+    device.repo.updateNotes(ofB, "Edited")
     drainAll()
     assertNull(device.coordinator.syncNow()!!.failure)
-    device.accountIdFlow.value = null
-    drainAll()
+    assertEquals(emptyMap<String, String?>(), seenByNewDevice(relays, "accA"))
+    assertEquals("A never confirmed it, so wiping A must not delete it", emptySet<String>(), device.syncedIds.load("accA"))
 
+    switchTo(device, "accB")
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals(mapOf("of-b" to "Edited"), seenByNewDevice(relays, "accB"))
+  }
+
+  @Test
+  fun `a session on both servers is never overwritten, deleted or wiped through the other account`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val phoneOfA = twoAccountDevice("phoneOfA", relays, "accA")
+    phoneOfA.coordinator.start()
+    drainAll()
+    val onPhoneOfA = phoneOfA.repo.saveImportedBatch(listOf(buildSession("both", notes = "Private to A"))).single()
+    drainAll()
+    assertNull(phoneOfA.coordinator.syncNow()!!.failure)
+
+    // Room moved to this device with a transfer, the sync metadata did not: B takes the session over.
+    val device = twoAccountDevice("phone", relays, "accB")
+    val local = device.repo.saveImportedBatch(listOf(buildSession("both", notes = "Common"))).single()
+    device.coordinator.start()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    switchTo(device, "accA")
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals("Precondition: A's server has it too", setOf("both"), device.syncedIds.load("accA"))
+    assertEquals("Common", device.dao.rawSession(local)!!.notes)
+
+    phoneOfA.now += 10_000L
+    phoneOfA.repo.delete(onPhoneOfA)
+    drainAll()
+    assertNull(phoneOfA.coordinator.syncNow()!!.failure)
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertNull(device.dao.rawSession(local)!!.deletedAt)
+
+    switchTo(device, null)
     device.exitPending = true
-    device.accountIdFlow.value = "accB"
+    switchTo(device, "accB")
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    assertTrue("accA" in device.deletedAccounts)
+    assertEquals("The full resolution samples survive", 3600, device.dao.samples(local).size)
+    assertEquals(mapOf("both" to "Common"), seenByNewDevice(relays, "accB"))
+  }
+
+  @Test
+  fun `deleting a session under another account does not delete that account's copy`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val phoneOfA = twoAccountDevice("phoneOfA", relays, "accA")
+    phoneOfA.coordinator.start()
+    drainAll()
+    phoneOfA.repo.saveImportedBatch(listOf(buildSession("both", notes = "Of A", sampleCount = 5)))
+    drainAll()
+    assertNull(phoneOfA.coordinator.syncNow()!!.failure)
+    val device = twoAccountDevice("phone", relays, "accB")
+    val local = device.repo.saveImportedBatch(listOf(buildSession("both", notes = "Of B", sampleCount = 5))).single()
+    device.coordinator.start()
     drainAll()
     assertNull(device.coordinator.syncNow()!!.failure)
-    drainAll()
 
-    val restored = device.dao.allRawSessions().single()
-    assertEquals("shared", restored.syncId)
-    assertNull(restored.deletedAt)
-    assertEquals("B gets its own version back", "Common", restored.notes)
-    assertEquals(5, device.dao.samples(restored.id).size)
-    val docB = device.coordinator.engine.space(SessionSyncMapper.SPACE_ID).document("shared")!!
-    assertEquals("Common", SessionSyncMapper.readScalars("shared", docB)!!.notes)
+    device.now += 10_000L
+    device.repo.delete(local)
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    switchTo(device, "accA")
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    assertEquals(emptyMap<String, String?>(), seenByNewDevice(relays, "accB"))
+    assertEquals(mapOf("both" to "Of A"), seenByNewDevice(relays, "accA"))
+  }
+
+  @Test
+  fun `sessions A never sent survive its wipe, stay out of B, and sync when A is back`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val device = twoAccountDevice("phone", relays, "accA")
+    device.coordinator.start()
+    drainAll()
+    device.repo.saveImportedBatch(listOf(buildSession("unsent", notes = "Private A", sampleCount = 5)))
+    drainAll()
+    device.keyOverride = { AppKeyResult.Locked }
+    device.coordinator.syncNow()
+    device.repo.saveImportedBatch(listOf(buildSession("while-locked", notes = "Private A too", sampleCount = 5)))
+    drainAll()
+    device.keyOverride = null
+
+    device.accountIdFlow.value = null
+    device.exitPending = true
+    drainAll()
+    switchTo(device, "accB")
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    assertTrue("accA" in device.deletedAccounts)
+    assertEquals(2, device.dao.allRawSessions().count { it.deletedAt == null })
+    assertEquals(emptyMap<String, String?>(), seenByNewDevice(relays, "accB"))
+
+    switchTo(device, "accA")
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals(
+      mapOf("unsent" to "Private A", "while-locked" to "Private A too"),
+      seenByNewDevice(relays, "accA"),
+    )
+  }
+
+  @Test
+  fun `an edit of B made while A's wipe is interrupted is kept and synced`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val device = twoAccountDevice("phone", relays, "accB")
+    device.coordinator.start()
+    drainAll()
+    val ofB = device.repo.saveImportedBatch(listOf(buildSession("of-b", notes = "Common", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    switchTo(device, "accA")
+    val ofA = device.repo.saveImportedBatch(listOf(buildSession("of-a", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    switchTo(device, null)
+    device.exitPending = true
+    device.dao.failWipe = true
+    switchTo(device, "accB")
+    device.now += 10_000L
+    device.repo.updateNotes(ofB, "B pending")
+    drainAll()
+    device.dao.failWipe = false
+    advanceTimeBy(SoundsSyncCoordinator.ACTIVATION_RETRY_MIN_MILLIS * 4)
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    assertNull(device.dao.rawSession(ofA))
+    assertEquals("B pending", device.dao.rawSession(ofB)!!.notes)
+    assertEquals(mapOf("of-b" to "B pending"), seenByNewDevice(relays, "accB"))
+  }
+
+  @Test
+  fun `a session recorded while B waits for the Store belongs to B, not to the handle still open`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val device = twoAccountDevice("phone", relays, "accA")
+    device.coordinator.start()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    device.storeUnsure = true
+    switchTo(device, "accB")
+    device.repo.saveImportedBatch(listOf(buildSession("of-b", notes = "Private B", sampleCount = 5)))
+    drainAll()
+    device.storeUnsure = false
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals(mapOf("of-b" to "Private B"), seenByNewDevice(relays, "accB"))
+
+    device.accountIdFlow.value = null
+    device.exitPending = true
+    drainAll()
+    switchTo(device, "accA")
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals(emptyMap<String, String?>(), seenByNewDevice(relays, "accA"))
+  }
+
+  @Test
+  fun `a session recorded for B while A's handle is still syncing is not taken by A`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val device = twoAccountDevice("phone", relays, "accA")
+    device.coordinator.start()
+    drainAll()
+    var published = false
+    device.dao.beforeAllFinished = {
+      if (!published) {
+        published = true
+        device.accountIdFlow.value = "accB"
+        device.repo.saveImportedBatch(listOf(buildSession("of-b", notes = "Private B", sampleCount = 5)))
+      }
+    }
+    device.coordinator.syncNow()
+    drainAll()
+    assertTrue("Precondition: B signed in during A's pass", published)
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    assertEquals(emptyMap<String, String?>(), seenByNewDevice(relays, "accA"))
+    assertEquals(mapOf("of-b" to "Private B"), seenByNewDevice(relays, "accB"))
+  }
+
+  @Test
+  fun `a received session keeps its owner when the pass that stored it is interrupted`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val other = twoAccountDevice("other", relays, "accA")
+    other.coordinator.start()
+    drainAll()
+    other.repo.saveImportedBatch(listOf(buildSession("incoming", notes = "Private A", sampleCount = 5)))
+    drainAll()
+    assertNull(other.coordinator.syncNow()!!.failure)
+
+    val device = twoAccountDevice("phone", relays, "accA")
+    device.repo.saveImportedBatch(listOf(buildSession("outgoing", sampleCount = 5)))
+    device.dao.beforeInsert = {
+      assertTrue("The owner is on disk before Room has the row", it.syncId in device.storedMeta().claimedByOthers("accB"))
+    }
+    var interrupted = false
+    device.dao.beforeAllFinished = {
+      if (!interrupted && device.dao.allRawSessions().any { it.syncId == "incoming" }) {
+        interrupted = true
+        kotlinx.coroutines.awaitCancellation()
+      }
+    }
+    device.coordinator.start()
+    drainAll()
+    assertTrue("Precondition: a pass was interrupted after storing the session", interrupted)
+
+    switchTo(device, "accB")
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals(emptyMap<String, String?>(), seenByNewDevice(relays, "accB"))
+  }
+
+  @Test
+  fun `a session belongs to the account it was recorded under, even when another one is back before it is mirrored`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val device = twoAccountDevice("phone", relays, "accB")
+    device.coordinator.start()
+    drainAll()
+    device.dao.beforeInsert = {
+      assertTrue("The owner is on disk before Room has the row", it.syncId in device.storedMeta().claimedByOthers("accA"))
+    }
+    val imported = buildSession("imported", notes = "Private B", sampleCount = 5)
+    val recorded = buildSession("recorded", notes = "Private B too", sampleCount = 5).first
+      .copy(id = device.repo.allocateSessionId(), endedAt = null)
+    device.repo.saveImportedBatch(listOf(imported))
+    device.repo.create(recorded)
+    // A is back before anything above reached the sync journal, and while B's recording is still running.
+    device.accountIdFlow.value = "accA"
+    val silence = List(3) { doubleArrayOf(-50.0, -50.0) }.toTypedArray()
+    val levels = DoubleArray(3) { -50.0 }
+    device.repo.finish(
+      recorded,
+      dev.pampa.pampasounds.data.SessionResult(
+        endedAt = device.now,
+        offsetDb = 130.0,
+        summary = dev.pampa.pampasounds.dsp.LevelSummary(
+          durationSeconds = 5.0, leqDb = levels, maxDb = silence, minDb = silence,
+          l10Db = levels, l50Db = levels, l90Db = levels, peakDb = -20.0,
+        ),
+        doseNiosh = 1.0,
+        doseOsha = 1.0,
+        bandsDbfs = null,
+      ),
+    )
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals(emptyMap<String, String?>(), seenByNewDevice(relays, "accA"))
+
+    switchTo(device, "accB")
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertEquals(mapOf("imported" to "Private B", "recorded" to "Private B too"), seenByNewDevice(relays, "accB"))
+  }
+
+  @Test
+  fun `a session two accounts shared before the update never gives B the note of A`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val before = twoAccountDevice("phone", relays, "accB")
+    before.coordinator.start()
+    drainAll()
+    val common = buildSession("shared", notes = "Common", sampleCount = 5)
+    before.repo.saveImportedBatch(listOf(common))
+    drainAll()
+    assertNull(before.coordinator.syncNow()!!.failure)
+
+    val a = SoundsSyncCoordinator.accountStoreSlug("accA")
+    val b = SoundsSyncCoordinator.accountStoreSlug("accB")
+    val revision = common.first.updatedAt
+    val device = DeviceHarness(
+      "phone", relays, mapOf("accA" to keyAccountA, "accB" to keyAccountB), this, StandardTestDispatcher(testScheduler),
+      // Later than everything above, so a note of A sent to B would win there.
+      now = revision + 60_000L, initialAccountId = "accB",
+      syncMeta = """{"lastWipeableAccountId":"accA","confirmed":{"$a":["shared"],"$b":["shared"]},""" +
+        """"journaled":{"$a":{"shared":${revision + 10}},"$b":{"shared":$revision}}}""",
+    )
+    // The same phone after the update: B's sync store is still there.
+    device.storesByAccount += before.storesByAccount
+    device.dao.upsert(common.first.copy(id = 1L, notes = "Private to A", updatedAt = revision + 10))
+    device.exitPending = true
+    device.coordinator.start()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    assertTrue("accA" in device.deletedAccounts)
+    assertEquals("B gets its own version back", "Common", device.dao.allRawSessions().single().notes)
+    assertEquals(mapOf("shared" to "Common"), seenByNewDevice(relays, "accB"))
+  }
+
+  @Test
+  fun `a received session is not stored until its owner can be saved`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val other = twoAccountDevice("other", relays, "accA")
+    other.coordinator.start()
+    drainAll()
+    other.repo.saveImportedBatch(listOf(buildSession("incoming", notes = "Private A", sampleCount = 5)))
+    drainAll()
+    assertNull(other.coordinator.syncNow()!!.failure)
+
+    val device = twoAccountDevice("phone", relays, "accA")
+    device.breakMetaWrites(failing = true)
+    device.coordinator.start()
+    drainAll()
+    device.coordinator.syncNow()
+    device.repo.saveImportedBatch(listOf(buildSession("recorded", notes = "Private A too", sampleCount = 5)))
+    drainAll()
+    assertEquals("Only the user's own measurement is stored", listOf("recorded"), device.dao.allRawSessions().map { it.syncId })
+    assertEquals(mapOf("incoming" to "Private A"), seenByNewDevice(relays, "accA"))
+
+    device.breakMetaWrites(failing = false)
+    assertNull(device.coordinator.syncNow()!!.failure)
+    drainAll()
+    assertEquals(setOf("incoming", "recorded"), device.storedMeta().claimedByOthers("accB"))
+    assertEquals(setOf("incoming", "recorded"), device.dao.allRawSessions().map { it.syncId }.toSet())
+    assertEquals(mapOf("incoming" to "Private A", "recorded" to "Private A too"), seenByNewDevice(relays, "accA"))
+  }
+
+  @Test
+  fun `an edit made right after a synced update is sent even if its mutation is lost`() = runTest {
+    val relays = mapOf("accA" to MemorySyncRelay(), "accB" to MemorySyncRelay())
+    val device = twoAccountDevice("phone", relays, "accA")
+    val other = twoAccountDevice("other", relays, "accA")
+    device.coordinator.start()
+    other.coordinator.start()
+    drainAll()
+    val id = device.repo.saveImportedBatch(listOf(buildSession("s", notes = "First", sampleCount = 5))).single()
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+    assertNull(other.coordinator.syncNow()!!.failure)
+    drainAll()
+    other.now += 10_000L
+    other.repo.rename(other.dao.allRawSessions().single().id, "Renamed elsewhere")
+    drainAll()
+    assertNull(other.coordinator.syncNow()!!.failure)
+
+    // Written straight to Room, as if the process died before the outbox was read.
+    device.now += 20_000L
+    device.dao.afterUpdateFromSync = {
+      device.dao.afterUpdateFromSync = {}
+      device.dao.updateNotes(id, "Edited meanwhile", device.dao.rawSession(id)!!.updatedAt + 1L)
+    }
+    assertNull(device.coordinator.syncNow()!!.failure)
+    drainAll()
+    assertNull(device.coordinator.syncNow()!!.failure)
+
+    assertEquals("Renamed elsewhere", device.dao.rawSession(id)!!.name)
+    assertEquals("Edited meanwhile", device.dao.rawSession(id)!!.notes)
+    assertEquals(mapOf("s" to "Edited meanwhile"), seenByNewDevice(relays, "accA"))
   }
 
   @Test
@@ -984,6 +1305,13 @@ class SoundsSyncCoordinatorTest {
         assertEquals("accA", store2.lastWipeableAccountId())
         store2.removeConfirmed("accA", setOf("id-1"))
         assertEquals(setOf("id-2"), NoBackupSyncedIdsStore(tmpFile).load("accA"))
+
+        store2.saveJournaledUpdatedAt("accA", mapOf("id-2" to 1L, "unsent" to 2L))
+        assertEquals(emptySet<String>(), store2.claimedByOthers("accA"))
+        store2.forgetConfirmed("accA")
+        val store3 = NoBackupSyncedIdsStore(tmpFile)
+        assertEquals(emptySet<String>(), store3.load("accA"))
+        assertEquals("Only sessions A never confirmed stay its own", setOf("id-1", "unsent"), store3.claimedByOthers("accB"))
       } finally {
         tmpFile.delete()
       }

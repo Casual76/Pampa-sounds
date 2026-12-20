@@ -85,6 +85,9 @@ class SessionRepository(
   /** Current local wall-clock timestamp used for session `updatedAt` tracking. */
   internal fun nowMillis(): Long = clock()
 
+  /** Records which account new sessions belong to. Called before Room stores them, so the owner is never unknown later. */
+  internal var claimNewSessions: suspend (syncIds: List<String>) -> Unit = {}
+
   private fun enqueueMutation(mutation: SessionMutation) {
     mutationOutbox.trySend(mutation)
   }
@@ -271,6 +274,7 @@ class SessionRepository(
         samples,
       )
     }
+    claimNewSessions(normalized.map { it.first.syncId })
     val ids = dao.insertImportedBatch(normalized, maxOf(now, lastAllocatedId.get() + 1L))
     ids.maxOrNull()?.let { maxId -> lastAllocatedId.updateAndGet { prev -> maxOf(prev, maxId) } }
     ids.zip(normalized).forEach { (id, triple) ->
@@ -286,6 +290,7 @@ class SessionRepository(
       syncId = session.syncId.ifBlank { UUID.randomUUID().toString() },
       updatedAt = if (session.updatedAt > 0L) session.updatedAt else session.startedAt,
     )
+    claimNewSessions(listOf(normalized.syncId))
     dao.insertSessionStrict(normalized)
   }
 
@@ -296,6 +301,9 @@ class SessionRepository(
 
   suspend fun finish(session: SessionEntity, result: SessionResult) {
     val summary = result.summary
+    val syncId = session.syncId.ifBlank { UUID.randomUUID().toString() }
+    // Already claimed by [create], unless nobody was signed in then.
+    claimNewSessions(listOf(syncId))
     dao.upsert(
       session.copy(
         endedAt = result.endedAt,
@@ -305,7 +313,7 @@ class SessionRepository(
         doseNiosh = result.doseNiosh,
         doseOsha = result.doseOsha,
         bandsDbfs = result.bandsDbfs?.joinToString(",") { "%.2f".format(Locale.ROOT, it) },
-        syncId = session.syncId.ifBlank { UUID.randomUUID().toString() },
+        syncId = syncId,
         updatedAt = result.endedAt,
       ),
     )

@@ -35,7 +35,13 @@ internal class TestSessionDao : SessionDao {
   override fun observe(id: Long): Flow<SessionEntity?> = sessions.map { it[id]?.takeIf { s -> s.deletedAt == null } }
   override suspend fun getById(id: Long): SessionEntity? = sessions.value[id]?.takeIf { it.deletedAt == null }
   override suspend fun getBySyncIdRaw(syncId: String): SessionEntity? = sessions.value.values.firstOrNull { it.syncId == syncId }
-  override suspend fun allFinishedRaw(): List<SessionEntity> = sessions.value.values.filter { it.endedAt != null }
+  /** Suspends the query, like Room on its own threads. */
+  var beforeAllFinished: suspend () -> Unit = {}
+
+  override suspend fun allFinishedRaw(): List<SessionEntity> {
+    beforeAllFinished()
+    return sessions.value.values.filter { it.endedAt != null }
+  }
   override fun observeStats(id: Long): Flow<List<SessionStatsEntity>> = stats.map { it[id].orEmpty() }
   override suspend fun statsFor(id: Long): List<SessionStatsEntity> = stats.value[id].orEmpty().sortedBy { it.weighting }
   override suspend fun samples(id: Long): List<SampleEntity> = samples[id].orEmpty().sortedBy { it.second }
@@ -45,7 +51,11 @@ internal class TestSessionDao : SessionDao {
     sessions.value = sessions.value + (session.id to session)
   }
 
+  /** Runs right before a new row is stored. */
+  var beforeInsert: (SessionEntity) -> Unit = {}
+
   override suspend fun insertSessionStrict(session: SessionEntity) {
+    beforeInsert(session)
     require(session.id !in sessions.value) { "Duplicate session id: ${session.id}" }
     sessions.value = sessions.value + (session.id to session)
   }
@@ -121,6 +131,9 @@ internal class TestSessionDao : SessionDao {
     stats.value = stats.value - ids.toSet()
   }
 
+  /** Runs right after a synced update of a row, like an edit made by the user meanwhile. */
+  var afterUpdateFromSync: suspend (id: Long) -> Unit = {}
+
   override suspend fun updateFromSync(
     id: Long,
     endedAt: Long?,
@@ -150,6 +163,7 @@ internal class TestSessionDao : SessionDao {
         ),
       )
     }
+    afterUpdateFromSync(id)
   }
 
   /** Simulates a wipe interrupted midway. */
