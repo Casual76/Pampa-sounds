@@ -78,6 +78,7 @@ fun interface SyncHttpTransport {
 object UrlConnectionSyncHttp : SyncHttpTransport {
   private const val CONNECT_TIMEOUT_MS = 10_000
   private const val READ_TIMEOUT_MS = 20_000
+  private const val ACCOUNT_USER_AGENT = "FluidEngine-Account/1"
   internal const val MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 
   override suspend fun execute(baseUrl: String, request: SyncHttpRequest): SyncHttpResponse =
@@ -88,6 +89,8 @@ object UrlConnectionSyncHttp : SyncHttpTransport {
         useCaches = false
         connectTimeout = CONNECT_TIMEOUT_MS
         readTimeout = READ_TIMEOUT_MS
+        // R39.1 · E-209: fixed User-Agent so Android does not leak OS version and device model.
+        setRequestProperty("User-Agent", ACCOUNT_USER_AGENT)
         for ((k, v) in request.headers) setRequestProperty(k, v)
         if (request.body != null) {
           doOutput = true

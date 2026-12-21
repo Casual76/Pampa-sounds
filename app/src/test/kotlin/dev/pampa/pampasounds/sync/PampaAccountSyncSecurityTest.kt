@@ -16,6 +16,10 @@ import dev.antigravity.fluidengine.sync.SyncSealedPayload
 import dev.antigravity.fluidengine.sync.SyncSpaceId
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -350,6 +354,38 @@ class PampaAccountSyncSecurityTest {
         assertRelayFailure(SyncFailure.Rejected::class.java) { boundRelay.pull(SessionSyncMapper.SPACE_ID, 0L, 10) }.code,
       )
     }
+
+  @Test
+  fun `UrlConnectionSyncHttp sends fixed FluidEngine-Account User-Agent without device model (E-209)`() {
+    val seenHeaders = ArrayList<String>()
+    ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+      val responder = thread(isDaemon = true) {
+        server.accept().use { socket ->
+          val reader = socket.getInputStream().bufferedReader()
+          while (true) {
+            val line = reader.readLine()?.takeIf { it.isNotEmpty() } ?: break
+            seenHeaders += line
+          }
+          socket.getOutputStream().run {
+            write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}".toByteArray())
+            flush()
+          }
+        }
+      }
+      val response = runBlocking {
+        UrlConnectionSyncHttp.execute(
+          baseUrl = "http://127.0.0.1:${server.localPort}",
+          request = SyncHttpRequest(method = "GET", path = "/v1/sync/sounds.sessions?since=0&limit=10"),
+        )
+      }
+      responder.join(5_000)
+      assertEquals(200, response.status)
+    }
+    val userAgents = seenHeaders
+      .filter { it.startsWith("User-Agent:", ignoreCase = true) }
+      .map { it.substringAfter(':').trim() }
+    assertEquals(listOf("FluidEngine-Account/1"), userAgents)
+  }
 
   private suspend inline fun <reified T : Throwable> assertFailsWith(block: suspend () -> Unit) {
     try {
