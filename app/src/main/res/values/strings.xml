@@ -28,7 +28,7 @@
   <string name="date_yesterday_title">Yesterday</string>
 
   <!-- Welcome & What's New -->
-  <string name="welcome_privacy_note">Audio is analyzed on this device only. Nothing is recorded or uploaded unless you enable encrypted sync.</string>
+  <string name="welcome_privacy_note">Audio is analyzed on this device only. No audio recording is ever saved or sent.</string>
   <string name="welcome_feature_meter_title">Real-time sound level meter</string>
   <string name="welcome_feature_meter_text">IEC 61672 A, C and Z weightings, Fast and Slow time constants, Leq, L10/L50/L90 and NIOSH/OSHA dose.</string>
   <string name="welcome_feature_spectrum_title">Live spectrum &amp; waterfall</string>

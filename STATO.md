@@ -68,6 +68,9 @@ Non verificati sul tablet con la R39: orizzontale e testo al 200% (coperti da Ro
 **Non pubblicare nessun APK con codice 7**, né quello su R36 né quello su R39.1. L'uscita sarà sulla **R39.4**, uguale per tutte le app. Il giorno dipende dal trailer. Da ora solo correzioni.
 
 1. Quando il thread Fluid engine v4 annuncia la R39.4: aggiornare il submodule, il `README.md` e questo file, poi rifare la build completa.
+   - **All'uscita l'account è chiuso per il pubblico.** La R39.4 nasconde da sola la riga per entrare; nell'app vanno tolti con lei anche il titolo «Account Pampa» e il riquadro vuoto in Impostazioni (`SettingsScreen.kt`, voci `account-header` e `account`) e il tasto account in Misura (`LiveScreen.kt`, voce `account`). Chi è già entrato deve continuare a vederli.
+   - Già a posto: in Storico l'indicatore di sincronizzazione compare solo a chi è entrato; tolti i richiami da note, manifest e benvenuto in inglese (24/12, testi non ancora passati da una build).
+   - Trailer: rifare le schermate con la R39.4 in una finestra del thread engine. Scena: il fonometro che reagisce a un suono vero. Quelle dell'8/12 vanno bene per il sito.
 2. Su `PC_fisso`: build release partendo da `clean`, firma con `pampa.jks`, `apksigner`, `publisher.py --dry-run`; registrare lo SHA-256 qui.
 3. Solo con il sì scritto di Alessio **e** il VIA del thread engine: portare il ramo su `main` in fast-forward e lanciare `publish --channel stable` da `PC_fisso`. Prima di allora nessuna pubblicazione e nessuna installazione.
 

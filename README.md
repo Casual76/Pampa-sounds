@@ -30,7 +30,7 @@ completo a telefono, tablet landscape/portrait e localizzazione Italiano / Ingle
   note, ricalibrazione post-misura, import/analisi DSP da file audio WAV/MP3/M4A/FLAC/OGG o CSV
   (`engine-share-in`), ed esportazione multi-formato in **Report PDF**, **Card Immagine** (4:5,
   9:16, 1:1) e **CSV**.
-- **Account Pampa e Sync cifrata E2E**: integrazione opzionale offline-first con Account Pampa,
+- **Account Pampa e Sync cifrata E2E** (non ancora aperti al pubblico): integrazione opzionale offline-first con Account Pampa,
   aspetto condiviso da Pampa Store, sincronizzazione cifrata AEAD AES-256-GCM delle sessioni e
   risoluzione conflitti (`FluidVersionChoiceSheet`).
 - **Calibrazione**: taratura di base dalla CDD Android (UNPROCESSED: 94 dB SPL = −36 dBFS;
