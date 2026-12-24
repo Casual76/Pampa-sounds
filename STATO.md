@@ -53,8 +53,8 @@ Provato eseguendo il vero coordinatore della `1.2.0` su R36 (`32b2c6d`) e poi qu
 
 Nessuna correzione nel codice, perché i casi ❌ non possono nascere con la versione nuova. **Sul telefono:**
 - L'aggiornamento integrato confronta solo il nome della versione: a chi ha già una `1.2.0` non propone la nuova. Va installata a mano.
-- Se è stato usato un solo account, si aggiorna sopra la vecchia.
-- Se ne sono stati usati due, meglio sincronizzare o esportare, disinstallare e reinstallare: i dati della vecchia sincronizzazione spariscono e lo storico torna dal server.
+- Alessio ha sempre usato un solo account (24/12): si aggiorna sopra la vecchia, senza perdere dati.
+- Il caso dei due account resta un limite noto: nessun altro lavoro ora, si riguarda prima di aprire l'account al pubblico.
 - Il codice 8 impedisce ad Android di tornare per sbaglio a un vecchio APK con codice 7.
 
 ## Controllo R39 sul Tab S9 (20/12/2026, 13:43–13:49)
