@@ -46,7 +46,7 @@ android {
     applicationId 'dev.pampa.pampasounds'
     minSdk engine.minSdk
     targetSdk engine.compileSdk
-    versionCode 7
+    versionCode 8
     // Letterale: il publisher dello store legge questa riga con una regex che capisce solo stringhe.
     versionName '1.2.0'
     buildConfigField 'String', 'MANIFEST_URL', "\"${manifestUrl}\""

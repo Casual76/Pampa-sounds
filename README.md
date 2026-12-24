@@ -1,7 +1,7 @@
 # Pampa Sounds
 
 Un fonometro Android preciso e snello per misurare il rumore ambientale, costruito su
-[Fluid Engine 4.0](https://github.com/Casual76/fluid-engine) (R39, Liquid Glass 4.0) con supporto
+[Fluid Engine 4.0](https://github.com/Casual76/fluid-engine) (R39.2, Liquid Glass 4.0) con supporto
 completo a telefono, tablet landscape/portrait e localizzazione Italiano / Inglese.
 
 ## Schermate (Galaxy Tab S9 — Fluid Engine 4.0)
@@ -43,7 +43,7 @@ completo a telefono, tablet landscape/portrait e localizzazione Italiano / Ingle
 dsp/      Kotlin/JVM puro: FFT, pesature A/C (IEC 61672), Fast/Slow, statistiche, dose,
           bande 1/3 d'ottava (IEC 61260), calibrazione. Interamente testato su JVM.
 app/      dev.pampa.pampasounds: cattura AudioRecord float, servizio/Live Updates/Quick Tile,
-          Room v2, analisi Share-In, widget Glance, sync E2E Account Pampa, UI Fluid 4.0 R39.
+          Room v2, analisi Share-In, widget Glance, sync E2E Account Pampa, UI Fluid 4.0 R39.2.
 engine/   submodule fluid-engine, agganciato al commit in engine.properties.
 ```
 
