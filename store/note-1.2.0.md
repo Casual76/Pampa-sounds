@@ -1,11 +1,11 @@
 # Pampa Sounds 1.2.0 (codice 8) · note di versione, bozza
 
 ## Breve (per `changelog` del manifest)
-Pampa Sounds cambia faccia: Liquid Glass 4.0, schermate pensate anche per il tablet, italiano e inglese. Nuovi il widget per la Home, il riquadro rapido e l'esportazione in PDF e come immagine. Puoi analizzare file audio e CSV, aggiungere note alle sessioni e ricalibrarle dopo la misura.
+Pampa Sounds cambia faccia: Fluid Glass 4.0, schermate pensate anche per il tablet, italiano e inglese. Nuovi il widget per la Home, il riquadro rapido e l'esportazione in PDF e come immagine. Puoi analizzare file audio e CSV, aggiungere note alle sessioni e ricalibrarle dopo la misura.
 
 ## Completa
 **Novità**
-- **Aspetto nuovo:** Liquid Glass 4.0, indicatore ad arco con le soglie a 70 e 85 dB, nero assoluto per gli schermi AMOLED, colori d'accento e trasparenza regolabile.
+- **Aspetto nuovo:** Fluid Glass 4.0, indicatore ad arco con le soglie a 70 e 85 dB, nero assoluto per gli schermi AMOLED, colori d'accento e trasparenza regolabile.
 - **Tablet:** elenco e dettaglio affiancati nello Storico, grafici più grandi in orizzontale.
 - **Fuori dall'app:** widget per la Home, riquadro nelle impostazioni rapide e livello in tempo reale fra gli aggiornamenti live di Android 16.
 - **Esporta e condividi:** report PDF, immagine pronta da condividere o dati CSV.

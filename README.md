@@ -1,7 +1,7 @@
 # Pampa Sounds
 
 Un fonometro Android preciso e snello per misurare il rumore ambientale, costruito su
-[Fluid Engine 4.0](https://github.com/Casual76/fluid-engine) (R39.4, Liquid Glass 4.0) con supporto
+[Fluid Engine 4.0](https://github.com/Casual76/fluid-engine) (R39.4, Fluid Glass 4.0) con supporto
 completo a telefono, tablet landscape/portrait e localizzazione Italiano / Inglese.
 
 ## Schermate (Galaxy Tab S9 — Fluid Engine 4.0)
@@ -12,7 +12,7 @@ completo a telefono, tablet landscape/portrait e localizzazione Italiano / Ingle
 
 | Storico a due pannelli (Chiaro) | Esportazione PDF · Card · CSV | Widget Glance 2×2 |
 |---|---|---|
-| ![Storico a due pannelli su tablet](docs/screenshots/history-2pane-light.png) | ![Foglio esportazione Liquid Glass](docs/screenshots/export-sheet-light.png) | ![Anteprima widget Home Glance](docs/screenshots/settings-widget-light.png) |
+| ![Storico a due pannelli su tablet](docs/screenshots/history-2pane-light.png) | ![Foglio esportazione Fluid Glass](docs/screenshots/export-sheet-light.png) | ![Anteprima widget Home Glance](docs/screenshots/settings-widget-light.png) |
 
 ## Cosa fa
 

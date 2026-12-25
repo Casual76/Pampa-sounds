@@ -37,7 +37,7 @@
   <string name="welcome_feature_history_text">Keep every measurement with its timeline, average spectrum and exportable reports.</string>
   <string name="welcome_feature_calibration_title">Microphone calibration</string>
   <string name="welcome_feature_calibration_text">Fine-tune against a reference sound level meter up to ±30 dB.</string>
-  <string name="whats_new_glass_title">Liquid Glass 4.0</string>
+  <string name="whats_new_glass_title">Fluid Glass 4.0</string>
   <string name="whats_new_glass_text">Updated Fluid Engine 4.0 visual system with adaptive transparency, live refraction and smoother animations.</string>
   <string name="whats_new_tabs_title">Instant tabs &amp; tablet navigation</string>
   <string name="whats_new_tabs_text">Tabs stay alive as you switch, with an adaptive rail and layout on tablets.</string>

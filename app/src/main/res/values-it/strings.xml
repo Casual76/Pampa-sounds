@@ -37,7 +37,7 @@
   <string name="welcome_feature_history_text">Conserva ogni misura con grafico nel tempo, spettro medio e dati esportabili.</string>
   <string name="welcome_feature_calibration_title">Calibrazione del microfono</string>
   <string name="welcome_feature_calibration_text">Ritocco di precisione contro un fonometro di riferimento fino a ±30 dB.</string>
-  <string name="whats_new_glass_title">Liquid Glass 4.0</string>
+  <string name="whats_new_glass_title">Fluid Glass 4.0</string>
   <string name="whats_new_glass_text">Nuovo design system Fluid Engine 4.0 con trasparenza regolabile, rifrazione dal vivo e animazioni più fluide.</string>
   <string name="whats_new_tabs_title">Schede sempre pronte e layout tablet</string>
   <string name="whats_new_tabs_text">Le schede restano vive al cambio pagina, con barra laterale adattiva su tablet.</string>

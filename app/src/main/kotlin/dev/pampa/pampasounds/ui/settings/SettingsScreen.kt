@@ -169,7 +169,7 @@ fun SettingsScreen(container: AppContainer) {
     val engineLicenses = if (isEnglish) {
       FluidEngineLicenses.map { entry ->
         val englishRole = when (entry.name) {
-          "AndroidLiquidGlass (backdrop)" -> "Liquid glass surfaces: backdrop capture, refractive lens, specular rim, and thickness."
+          "AndroidLiquidGlass (backdrop)" -> "Glass surfaces: backdrop capture, refractive lens, specular rim, and thickness."
           "LibrePods" -> "Interactive glass buttons, haptics, and finger-following page transitions."
           "Material Symbols" -> "Rounded 500-weight vector icons bundled in FluidIcons."
           "Haze" -> "Two-pass progressive edge blur for FluidScrollEdge."

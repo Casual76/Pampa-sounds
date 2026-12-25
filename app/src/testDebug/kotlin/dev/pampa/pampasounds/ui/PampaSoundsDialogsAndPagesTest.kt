@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -28,10 +29,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidFirstUseMemory
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidWelcomeState
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.pampa.pampasounds.LaunchCommand
 import dev.pampa.pampasounds.PampaSoundsApp
@@ -152,6 +155,25 @@ class PampaSoundsDialogsAndPagesTest {
     }
     compose.waitForIdle()
     compose.onNode(hasSetTextAction()).assertIsFocused()
+  }
+
+  @Test
+  fun whatsNewSheetOpensAfterAnUpdateAndNamesFluidGlass() {
+    val memory = object : FluidFirstUseMemory {
+      private val values = mutableMapOf<String, String>()
+      override suspend fun read(key: String): String? = values[key]
+      override suspend fun write(key: String, value: String?) {
+        if (value == null) values.remove(key) else values[key] = value
+      }
+    }
+    compose.setContent {
+      WithAppModalHost {
+        val welcome = rememberFluidWelcomeState(versionName = "1.2.0", hasNews = true, freshInstall = false, memory = memory)
+        SoundsWelcomeSheet(welcome = welcome, onFinish = welcome::dismiss)
+      }
+    }
+    waitForNode(hasText("Fluid Glass 4.0", substring = true))
+    compose.onAllNodes(hasText("Liquid Glass", substring = true, ignoreCase = true)).assertCountEquals(0)
   }
 
   @Test
