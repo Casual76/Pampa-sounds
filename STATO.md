@@ -74,8 +74,9 @@ Non verificati sul tablet con la R39: orizzontale e testo al 200% (coperti da Ro
    - **Superati, non pubblicare** (anche loro codice 8):
      - `pampa-sounds-1.2.0-r39.4-release-signed.apk`, SHA-256 `1782cc95…4056b3`: ha DataStore 1.1.1, che può chiudere l'app alla primissima apertura dopo una nuova installazione.
      - `pampa-sounds-1.2.0-r39.4-ds117-release-signed.apk`, SHA-256 `a8a9f7dc…0acc4d`: chiama ancora «Liquid Glass» il nostro Fluid Glass.
+   - **`mapping.txt` di questo APK** (per leggere i crash): `D:\pampa-uscita\apk\mapping\pampa-sounds.txt`, `pg_map_id` `bf182a98…2029`, lo stesso scritto dentro l'APK. A ogni firma va copiato subito da `%LOCALAPPDATA%\PampaSounds\build\app\outputs\mapping\release\`: il `clean` successivo lo cancella.
    - DataStore 1.1.7 è fissata in `versions-app.gradle`; quando l'engine passa a una versione uguale o più nuova, quella riga si toglie.
-   - **Prove sull'emulatore, le fa il thread engine il 25/12, esito in attesa:** l'aggiornamento dalla `1.1.2` pubblica con `a8a9f7dc…` ([copione](docs/qa/aggiornamento-1.1.2/README.md); vale anche per il file nuovo, cambiano solo testi); nel pomeriggio, sul file nuovo, le prime installazioni e l'installazione sopra.
+   - ✅ **Prove sull'emulatore, fatte dal thread engine il 25/12:** 20 installazioni da zero su 20, aggiornamento dalla `1.1.2` pubblica senza perdite ([copione](docs/qa/aggiornamento-1.1.2/README.md)), 0 crash. Resta da provare, solo dopo la pubblicazione, il tasto «Aggiorna» dentro la `1.1.2`.
 3. **Il giorno dell'uscita**, solo con il sì scritto di Alessio **e** il VIA del thread engine. Prima di allora nessuna pubblicazione e nessuna installazione.
    1. Portare il ramo su `main` in avanzamento diretto e allineare `PC_fisso`: il manifest prende da `main` icona e schermate.
    2. Ricontrollare lo SHA-256 dell'APK, poi ripetere il comando qui sotto con `--dry-run`.
