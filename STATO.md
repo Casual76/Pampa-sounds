@@ -74,15 +74,15 @@ Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine 
 - **Prove sull'emulatore, fatte dal thread engine:** 20 installazioni da zero su 20, [aggiornamento dalla `1.1.2`](docs/qa/aggiornamento-1.1.2/README.md) senza perdite, 0 crash. Dopo la pubblicazione, dalla `1.1.2` col catalogo vero: installa, si apre, il ritocco di +1,0 dB resta.
 - `main` è avanti del commit del publisher (`865138b`): sempre `git fetch` prima di spingere, mai forzare.
 
-**Telefono di Alessio:** ha la vecchia `1.2.0` di prova (codice 7). Il nome della versione è lo stesso, quindi l'aggiornamento non viene proposto: va installata a mano, sopra.
+**Telefono di Alessio:** ha la vecchia `1.2.0` di prova (codice 7). Il nome della versione è lo stesso, quindi l'app non propone la nuova: va installata a mano, sopra. Il thread engine verifica come si comporta lo Store e glielo scrive una volta sola per tutte le app.
 
 ## Prossimo giro
 Niente è ancora iniziato. Nessuna versione decisa.
 
-1. **Aggiornamento dentro l'app: due intoppi, presenti anche nella 1.2.0** (visti sulla `1.1.2`, controllati nel codice il 25/12). Stanno nell'engine e valgono per tutte le app che lo usano:
-   - *Dopo l'aggiornamento l'app non si riapre.* Android chiude il processo e nessuno ascolta `MY_PACKAGE_REPLACED` per questo. Da Android 10 un'app in background non può aprirsi da sola: la strada è una notifica «aggiornata, tocca per aprire». Funzionerebbe già nel passaggio dalla 1.2.0 alla successiva, perché il ricevitore gira nella versione nuova.
-   - *Dopo il primo consenso resta «Apri impostazioni».* `FluidUpdateController` resta su `NeedsPermission` e al ritorno nessuno ricontrolla `canRequestPackageInstalls()`. Un secondo tocco scarica e installa. Chi ha la 1.2.0 lo vedrà ancora una volta: la correzione vale dalla versione dopo.
-2. **Icona nuova:** richiesta dal thread engine per il primo aggiornamento, ma non risulta un disegno per Pampa Sounds. In attesa del file.
+1. **Aggiornamento dentro l'app: due intoppi, presenti anche nella 1.2.0** (visti sulla `1.1.2`, controllati nel codice il 25/12). Stanno nell'engine e valgono per tutte le app che lo usano: **li corregge il thread Fluid engine v4 nella R40, qui non si cambia niente.**
+   - **`E-302`** · *Dopo l'aggiornamento l'app non si riapre.* Android chiude il processo e nessuno ascolta `MY_PACKAGE_REPLACED` per questo. Da Android 10 un'app in background non può aprirsi da sola: la strada è una notifica «aggiornata, tocca per aprire». Funzionerebbe già nel passaggio dalla 1.2.0 alla successiva, perché il ricevitore gira nella versione nuova.
+   - **`E-303`** · *Dopo il primo consenso resta «Apri impostazioni».* `FluidUpdateController` resta su `NeedsPermission` e al ritorno nessuno ricontrolla `canRequestPackageInstalls()`. Un secondo tocco scarica e installa. Chi ha la 1.2.0 lo vedrà ancora una volta: la correzione vale dalla versione dopo.
+2. **Icona nuova: da disegnare.** Alessio (25/12) la vuole col primo aggiornamento, insieme a quelle di Transit e Store. Le bozze le mostra a lui il thread engine, poi arriva il file.
 3. **DataStore 1.1.7** è fissata in `versions-app.gradle`: quando l'engine passa a una versione uguale o più nuova, quella riga si toglie.
 4. **`FluidGauge`** a 360 dp col testo al 200%: la legenda perde il valore della seconda soglia. In lista per la R40.
 5. **Prima di aprire l'account al pubblico:** rivedere i limiti della sincronizzazione qui sopra, e rimettere le frasi tenute da parte in [`store/note-1.2.0.md`](store/note-1.2.0.md).
