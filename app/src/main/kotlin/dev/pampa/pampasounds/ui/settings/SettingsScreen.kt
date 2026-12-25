@@ -156,6 +156,7 @@ fun SettingsScreen(container: AppContainer) {
   val context = LocalContext.current
   val appContext = remember(context) { context.applicationContext }
   val accountState by remember(appContext) { PampaAccount.state(appContext) }.collectAsStateWithLifecycle()
+  val showAccount by remember(appContext) { PampaAccount.accountVisible(appContext) }.collectAsStateWithLifecycle()
   val syncStatus by container.syncCoordinator.syncStatus.collectAsStateWithLifecycle()
   val syncAvailability by container.syncCoordinator.availability.collectAsStateWithLifecycle()
   val language = fluidLanguage()
@@ -244,53 +245,56 @@ fun SettingsScreen(container: AppContainer) {
     ambient = remember { FluidAmbient(tone = FluidHeroTone.Tertiary) },
     toolbar = { title() },
   ) {
-    item(key = "account-header") {
-      FluidSectionHeader(title = stringResource(R.string.settings_section_account))
-    }
-    item(key = "account") {
-      FluidListGroup(glass = true) {
-        PampaAccountRow()
-        if (accountState is AccountState.SignedIn) {
-          FluidListDivider()
-          when (syncAvailability) {
-            SyncAvailability.Ready -> {
-              val lastSyncAt = syncStatus.lastSuccessfulSyncEpochMillis
-              val syncSubtitle = when {
-                syncStatus.state == SyncState.SYNCING -> stringResource(R.string.settings_sync_syncing)
-                !syncStatus.message.isNullOrBlank() -> syncStatus.message!!
-                syncStatus.pending > 0 -> pluralStringResource(R.plurals.settings_sync_pending, syncStatus.pending, syncStatus.pending)
-                lastSyncAt != null -> stringResource(R.string.settings_sync_last, formatSessionStart(lastSyncAt))
-                else -> stringResource(R.string.settings_sync_ready)
+    // The row hides itself while the account is closed to the public: its title and frame go with it.
+    if (showAccount) {
+      item(key = "account-header") {
+        FluidSectionHeader(title = stringResource(R.string.settings_section_account))
+      }
+      item(key = "account") {
+        FluidListGroup(glass = true) {
+          PampaAccountRow()
+          if (accountState is AccountState.SignedIn) {
+            FluidListDivider()
+            when (syncAvailability) {
+              SyncAvailability.Ready -> {
+                val lastSyncAt = syncStatus.lastSuccessfulSyncEpochMillis
+                val syncSubtitle = when {
+                  syncStatus.state == SyncState.SYNCING -> stringResource(R.string.settings_sync_syncing)
+                  !syncStatus.message.isNullOrBlank() -> syncStatus.message!!
+                  syncStatus.pending > 0 -> pluralStringResource(R.plurals.settings_sync_pending, syncStatus.pending, syncStatus.pending)
+                  lastSyncAt != null -> stringResource(R.string.settings_sync_last, formatSessionStart(lastSyncAt))
+                  else -> stringResource(R.string.settings_sync_ready)
+                }
+                FluidListRow(
+                  title = stringResource(R.string.settings_sync_title),
+                  subtitle = syncSubtitle,
+                  badge = { FluidSyncIndicator(syncStatus) },
+                  onClick = { scope.launch { container.syncCoordinator.syncNow() } },
+                  disclosure = false,
+                )
               }
-              FluidListRow(
-                title = stringResource(R.string.settings_sync_title),
-                subtitle = syncSubtitle,
-                badge = { FluidSyncIndicator(syncStatus) },
-                onClick = { scope.launch { container.syncCoordinator.syncNow() } },
-                disclosure = false,
-              )
-            }
-            SyncAvailability.Locked, SyncAvailability.NeedsDoor, SyncAvailability.NoE2e -> {
-              val reason = when (syncAvailability) {
-                SyncAvailability.Locked -> stringResource(R.string.settings_sync_locked)
-                SyncAvailability.NeedsDoor -> stringResource(R.string.settings_sync_needs_door)
-                else -> stringResource(R.string.settings_sync_no_e2e)
+              SyncAvailability.Locked, SyncAvailability.NeedsDoor, SyncAvailability.NoE2e -> {
+                val reason = when (syncAvailability) {
+                  SyncAvailability.Locked -> stringResource(R.string.settings_sync_locked)
+                  SyncAvailability.NeedsDoor -> stringResource(R.string.settings_sync_needs_door)
+                  else -> stringResource(R.string.settings_sync_no_e2e)
+                }
+                FluidListRow(
+                  title = stringResource(R.string.settings_sync_title),
+                  subtitle = reason,
+                  onClick = { openPampaAccountAction(context, PampaAccountAction.OPEN_ACCOUNT) },
+                )
               }
-              FluidListRow(
-                title = stringResource(R.string.settings_sync_title),
-                subtitle = reason,
-                onClick = { openPampaAccountAction(context, PampaAccountAction.OPEN_ACCOUNT) },
-              )
+              SyncAvailability.NotEnabledYet -> {
+                FluidListRow(
+                  title = stringResource(R.string.settings_sync_title),
+                  subtitle = stringResource(R.string.settings_sync_not_enabled),
+                  onClick = { scope.launch { container.syncCoordinator.syncNow() } },
+                  disclosure = false,
+                )
+              }
+              SyncAvailability.SignedOut -> Unit
             }
-            SyncAvailability.NotEnabledYet -> {
-              FluidListRow(
-                title = stringResource(R.string.settings_sync_title),
-                subtitle = stringResource(R.string.settings_sync_not_enabled),
-                onClick = { scope.launch { container.syncCoordinator.syncNow() } },
-                disclosure = false,
-              )
-            }
-            SyncAvailability.SignedOut -> Unit
           }
         }
       }

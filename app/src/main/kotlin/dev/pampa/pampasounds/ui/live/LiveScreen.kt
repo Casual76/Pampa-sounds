@@ -162,6 +162,7 @@ fun LiveScreen(
   val context = LocalContext.current
   val appContext = remember(context) { context.applicationContext }
   val accountState by remember(appContext) { PampaAccount.state(appContext) }.collectAsStateWithLifecycle()
+  val showAccount by remember(appContext) { PampaAccount.accountVisible(appContext) }.collectAsStateWithLifecycle()
   val accountMenuAction = rememberPampaAccountMenuAction()
   val accountMenuCd = stringResource(R.string.account_menu_cd)
   val settingsTabLabel = stringResource(R.string.tab_settings)
@@ -173,25 +174,28 @@ fun LiveScreen(
     metrics = metrics,
     ambient = remember { FluidAmbient(tone = FluidHeroTone.Primary) },
     toolbar = {
-      item(
-        id = "account",
-        label = accountMenuCd,
-        opensOn = FluidMenuOpensOn.Tap,
-        menu = {
-          FluidMenuActions {
-            listOf(
-              accountMenuAction(),
-              FluidContextAction(
-                label = settingsTabLabel,
-                icon = FluidIcons.Settings,
-                startsSection = true,
-                onClick = { onOpenTab(SoundsTab.Settings) },
-              ),
-            )
-          }
-        },
-      ) {
-        PampaAccountAvatar(state = accountState)
+      // While the account is closed to the public the whole button goes: Settings has its own tab.
+      if (showAccount) {
+        item(
+          id = "account",
+          label = accountMenuCd,
+          opensOn = FluidMenuOpensOn.Tap,
+          menu = {
+            FluidMenuActions {
+              listOf(
+                accountMenuAction(),
+                FluidContextAction(
+                  label = settingsTabLabel,
+                  icon = FluidIcons.Settings,
+                  startsSection = true,
+                  onClick = { onOpenTab(SoundsTab.Settings) },
+                ),
+              )
+            }
+          },
+        ) {
+          PampaAccountAvatar(state = accountState)
+        }
       }
     },
   ) {

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import dev.antigravity.fluidengine.account.PampaAccount
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
@@ -225,6 +227,56 @@ class PampaSoundsUiMatrixTest {
 
     list.performScrollToNode(hasText("AndroidX Jetpack", substring = true))
     compose.onAllNodesWithText("AndroidX Jetpack", substring = true).onFirst().assertIsDisplayed()
+  }
+
+  /** Says what Pampa Store would answer about the account, and puts the real listener back at the end. */
+  private fun withStoreAnswer(app: PampaSoundsApp, block: (answer: (Boolean) -> Unit) -> Unit) {
+    val client = PampaAccount.client(app)
+    val listener = client.javaClass.getDeclaredField("onAccountVisible").apply { isAccessible = true }
+    val show = PampaAccount::class.java.getDeclaredMethod("showAccount", Boolean::class.javaPrimitiveType)
+      .apply { isAccessible = true }
+    val original = listener.get(client)
+    listener.set(client, null)
+    try {
+      block { open ->
+        show.invoke(PampaAccount, open)
+        compose.waitForIdle()
+      }
+    } finally {
+      listener.set(client, original)
+      show.invoke(PampaAccount, client.accountVisible.value)
+    }
+  }
+
+  @Test
+  fun closedAccountLeavesNoInviteInLiveAndSettings() {
+    val app = app()
+    val section = app.getString(R.string.settings_section_account)
+    val button = app.getString(R.string.account_menu_cd)
+    fun titles() = compose.onAllNodesWithText(section, ignoreCase = true).fetchSemanticsNodes().size
+    fun buttons() = compose.onAllNodesWithContentDescription(button).fetchSemanticsNodes().size
+    withStoreAnswer(app) { answer ->
+      compose.setContent {
+        PampaSoundsTheme(settings = EngineSettings(themeMode = ThemeMode.LIGHT)) {
+          AppRoot(container = app.container, launchedDirectly = true)
+        }
+      }
+      answer(false)
+      assertEquals("No account button in Live", 0, buttons())
+      compose.onAllNodesWithText(app.getString(R.string.action_start_measuring)).onFirst().assertIsDisplayed()
+
+      answer(true)
+      assertTrue("The button comes back without a restart", buttons() > 0)
+
+      compose.onAllNodesWithText(app.getString(R.string.tab_settings)).onFirst().performClick()
+      compose.waitForIdle()
+      assertTrue("Section title while the account is open", titles() > 0)
+      answer(false)
+      assertEquals("Neither title nor row while it is closed", 0, titles())
+      compose.onAllNodesWithText(app.getString(R.string.settings_section_calibration), ignoreCase = true)
+        .onFirst()
+        .assertIsDisplayed()
+    }
   }
 
   @Test

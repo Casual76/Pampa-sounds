@@ -35,7 +35,11 @@ if (engineDir.exists()) {
    'engine-account',
    'engine-account-ui',
    'engine-sync',
-   'engine-revisions'
+   'engine-revisions',
+   // Solo per configurare la build: le prove di engine-account-ui li nominano (R39.4). Mai in
+   // `implementation`, cosi' non entrano nell'APK.
+   'engine-account-sync',
+   'engine-account-testing'
   ].each { name ->
     include ":$name"
     project(":$name").projectDir = new File(engineDir, name)

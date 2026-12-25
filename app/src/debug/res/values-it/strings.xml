@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- La copia di prova convive con l'app vera: il nome le distingue sul telefono. -->
+  <string name="app_name">Pampa Sounds prova</string>
+</resources>
