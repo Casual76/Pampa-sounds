@@ -163,8 +163,9 @@ fun SettingsScreen(container: AppContainer) {
   val isEnglish = fluidLanguage() == dev.antigravity.fluidengine.foundation.FluidLanguage.English
   val roleBouncyCastle = stringResource(R.string.license_role_bouncycastle)
   val roleAndroidX = stringResource(R.string.license_role_androidx)
+  val roleProtobuf = stringResource(R.string.license_role_protobuf)
   val roleKotlinx = stringResource(R.string.license_role_kotlinx)
-  val allLicenses = remember(isEnglish, roleBouncyCastle, roleAndroidX, roleKotlinx) {
+  val allLicenses = remember(isEnglish, roleBouncyCastle, roleAndroidX, roleProtobuf, roleKotlinx) {
     val engineLicenses = if (isEnglish) {
       FluidEngineLicenses.map { entry ->
         val englishRole = when (entry.name) {
@@ -196,6 +197,15 @@ fun SettingsScreen(container: AppContainer) {
         licence = "Apache License 2.0",
         url = "https://developer.android.com/jetpack",
         role = roleAndroidX,
+      ),
+      // DataStore 1.1.7 ships its own repackaged protobuf runtime, under a different licence than AndroidX.
+      FluidLicense(
+        name = "Protocol Buffers",
+        author = "Google LLC",
+        licence = "BSD 3-Clause License",
+        url = "https://github.com/protocolbuffers/protobuf",
+        role = roleProtobuf,
+        maven = "androidx.datastore:datastore-preferences-external-protobuf",
       ),
       FluidLicense(
         name = "Kotlinx Coroutines & Serialization",

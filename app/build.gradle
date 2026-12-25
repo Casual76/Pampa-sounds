@@ -151,7 +151,7 @@ dependencies {
   implementation "androidx.activity:activity-compose:${engine.activityCompose}"
   implementation "androidx.navigation:navigation-compose:${engine.navigation}"
   implementation "androidx.lifecycle:lifecycle-runtime-compose:${engine.lifecycle}"
-  implementation "androidx.datastore:datastore-preferences:${engine.datastore}"
+  implementation "androidx.datastore:datastore-preferences:${appVersions.datastore}"
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:${engine.coroutines}"
 
   implementation "androidx.room:room-runtime:${appVersions.room}"

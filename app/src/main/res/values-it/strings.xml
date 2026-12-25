@@ -407,5 +407,6 @@
   <!-- Fase 5: Licenze terze parti dell'app -->
   <string name="license_role_bouncycastle">Crittografia end-to-end AEAD AES-256-GCM e HKDF per la sincronizzazione Account Pampa.</string>
   <string name="license_role_androidx">Database locale Room, widget Home Glance, WorkManager, DataStore e navigazione Compose.</string>
+  <string name="license_role_protobuf">Formato dei file in cui DataStore salva le impostazioni.</string>
   <string name="license_role_kotlinx">Pipeline DSP asincrone, flussi reattivi e serializzazione JSON compatta per la sincronizzazione.</string>
 </resources>

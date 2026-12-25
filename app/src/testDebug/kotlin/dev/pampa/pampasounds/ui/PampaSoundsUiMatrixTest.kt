@@ -227,6 +227,9 @@ class PampaSoundsUiMatrixTest {
 
     list.performScrollToNode(hasText("AndroidX Jetpack", substring = true))
     compose.onAllNodesWithText("AndroidX Jetpack", substring = true).onFirst().assertIsDisplayed()
+
+    list.performScrollToNode(hasText("Protocol Buffers", substring = true))
+    compose.onAllNodesWithText("Protocol Buffers", substring = true).onFirst().assertIsDisplayed()
   }
 
   /** Says what Pampa Store would answer about the account, and puts the real listener back at the end. */
