@@ -66,17 +66,20 @@ APK debug da `ac95bf0`. Nessun crash o ANR, valori del tablet invariati; tastier
 Non verificati sul tablet con la R39: orizzontale e testo al 200% (coperti da Robolectric e già verificati su R36), «Annulla» in Calibrazione.
 
 ## Prossimi passi per la grande uscita
-**Non pubblicare nessun APK con codice 7**, né quello su R36 né quello su R39.1, e nemmeno il primo con codice 8 (vedi il punto 2). L'uscita sarà sulla **R39.4**, uguale per tutte le app. Il giorno dipende dal trailer. Da ora solo correzioni.
+**Non pubblicare nessun APK con codice 7**, né quello su R36 né quello su R39.1, e nemmeno i primi due con codice 8 (vedi il punto 2). L'uscita sarà sulla **R39.4**, uguale per tutte le app. Il giorno dipende dal trailer. Da ora solo correzioni.
 
 1. ✅ R39.4 agganciata il 25/12, con gli inviti all'account nascosti finché è chiuso. Chi è già entrato continua a vederli.
    - Trailer: rifare le schermate con la R39.4 in una finestra del thread engine. Scena: il fonometro che reagisce a un suono vero. Quelle dell'8/12 vanno bene per il sito. Le immagini per il film di lancio sono già consegnate.
-2. ✅ **APK da pubblicare:** `D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-ds117-release-signed.apk`, firmato su `PC_fisso` il 25/12 dal commit `085aa0a` (build da `clean`): codice 8, 7.193.438 byte, SHA-256 `a8a9f7dc068892e45b5bdd847d7243e5b98e150ec8107858e458fd15be0acc4d`. Firma v1/v2/v3 valida, stesso certificato della `1.1.2`. `probe` e `publish --dry-run` passati (`ready: true`). I commit successivi toccano solo documenti: se cambia il codice, la firma va rifatta.
-   - **Superato, non pubblicare:** `pampa-sounds-1.2.0-r39.4-release-signed.apk` (SHA-256 `1782cc95…4056b3`, commit `549b53d`) ha DataStore 1.1.1, che può chiudere l'app alla primissima apertura dopo una nuova installazione. DataStore 1.1.7 è fissata in `versions-app.gradle`; quando l'engine passa a una versione uguale o più nuova, quella riga si toglie.
-   - **Aggiornamento dalla `1.1.2` pubblica:** da provare con questo APK, [copione di 5 minuti](docs/qa/aggiornamento-1.1.2/README.md); lo fa passare il thread engine sull'emulatore. Finora: la migrazione del database è provata con Robolectric; il 12/12 il telefono di Alessio è passato dalla `1.1.2` alla `1.2.0` su R36 senza errori, ma l'app non è stata aperta e i dati non sono stati controllati.
+2. ✅ **APK da pubblicare:** `D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-fluidglass-release-signed.apk`, firmato su `PC_fisso` il 25/12 dal commit `35a0b7b` (build da `clean`): codice 8, 7.193.437 byte, SHA-256 `9321987f3453bbac68da3a98e9b5e3ef3fea4d2b4ebda4d34b52ce525f33460c`. Firma v1/v2/v3 valida, stesso certificato della `1.1.2`. `probe` e `publish --dry-run` passati (`ready: true`). I commit successivi toccano solo documenti: se cambia il codice, la firma va rifatta.
+   - **Superati, non pubblicare** (anche loro codice 8):
+     - `pampa-sounds-1.2.0-r39.4-release-signed.apk`, SHA-256 `1782cc95…4056b3`: ha DataStore 1.1.1, che può chiudere l'app alla primissima apertura dopo una nuova installazione.
+     - `pampa-sounds-1.2.0-r39.4-ds117-release-signed.apk`, SHA-256 `a8a9f7dc…0acc4d`: chiama ancora «Liquid Glass» il nostro Fluid Glass.
+   - DataStore 1.1.7 è fissata in `versions-app.gradle`; quando l'engine passa a una versione uguale o più nuova, quella riga si toglie.
+   - **Prove sull'emulatore, le fa il thread engine il 25/12, esito in attesa:** l'aggiornamento dalla `1.1.2` pubblica con `a8a9f7dc…` ([copione](docs/qa/aggiornamento-1.1.2/README.md); vale anche per il file nuovo, cambiano solo testi); nel pomeriggio, sul file nuovo, le prime installazioni e l'installazione sopra.
 3. **Il giorno dell'uscita**, solo con il sì scritto di Alessio **e** il VIA del thread engine. Prima di allora nessuna pubblicazione e nessuna installazione.
    1. Portare il ramo su `main` in avanzamento diretto e allineare `PC_fisso`: il manifest prende da `main` icona e schermate.
    2. Ricontrollare lo SHA-256 dell'APK, poi ripetere il comando qui sotto con `--dry-run`.
-   3. Da `PC_fisso`, con `GH_TOKEN` preso da `gh auth token` solo per quel processo: `publisher.py publish --repo-root "C:\VibeCoded Projects\Pampa sounds" --channel stable --apk-path "D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-ds117-release-signed.apk" --changelog-file "C:\VibeCoded Projects\Pampa sounds\store\changelog-1.2.0.txt"`.
+   3. Da `PC_fisso`, con `GH_TOKEN` preso da `gh auth token` solo per quel processo: `publisher.py publish --repo-root "C:\VibeCoded Projects\Pampa sounds" --channel stable --apk-path "D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-fluidglass-release-signed.apk" --changelog-file "C:\VibeCoded Projects\Pampa sounds\store\changelog-1.2.0.txt"`.
    - Senza `--changelog-file` uscirebbe «Release 1.2.0». Non passare `note-1.2.0.md` intero: contiene le frasi sull'account da tenere da parte.
    - Una pubblicazione su `stable` porta a 1.2.0 anche il canale `beta`: è il funzionamento normale.
    4. Installare a mano sul telefono di Alessio, che ha la vecchia `1.2.0`.
