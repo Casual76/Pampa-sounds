@@ -21,22 +21,32 @@
       "ref": "main"
     },
     "stable": {
-      "version": "1.1.2",
-      "releaseDate": "2026-11-05",
-      "changelog": "Corretto il problema che lasciava vuoti i pulsanti della barra durante il cambio pagina: le icone ora scompaiono e ricompaiono con la dissolvenza prevista.",
-      "releaseTag": "stable-pampa-sounds-v1.1.2",
-      "apkAsset": "pampa-sounds-1.1.2.apk",
-      "sizeBytes": 3275071
+      "version": "1.2.0",
+      "releaseDate": "2026-12-25",
+      "changelog": "Pampa Sounds cambia faccia: Fluid Glass 4.0, schermate pensate anche per il tablet, italiano e inglese. Nuovi il widget per la Home, il riquadro rapido e l'esportazione in PDF e come immagine. Puoi analizzare file audio e CSV, aggiungere note alle sessioni e ricalibrarle dopo la misura.",
+      "releaseTag": "stable-pampa-sounds-v1.2.0",
+      "apkAsset": "pampa-sounds-1.2.0.apk",
+      "sizeBytes": 7193437,
+      "sha256": "9321987f3453bbac68da3a98e9b5e3ef3fea4d2b4ebda4d34b52ce525f33460c"
     },
     "beta": {
-      "version": "1.1.2",
-      "releaseDate": "2026-11-05",
-      "changelog": "Corretto il problema che lasciava vuoti i pulsanti della barra durante il cambio pagina: le icone ora scompaiono e ricompaiono con la dissolvenza prevista.",
-      "releaseTag": "stable-pampa-sounds-v1.1.2",
-      "apkAsset": "pampa-sounds-1.1.2.apk",
-      "sizeBytes": 3275071
+      "version": "1.2.0",
+      "releaseDate": "2026-12-25",
+      "changelog": "Pampa Sounds cambia faccia: Fluid Glass 4.0, schermate pensate anche per il tablet, italiano e inglese. Nuovi il widget per la Home, il riquadro rapido e l'esportazione in PDF e come immagine. Puoi analizzare file audio e CSV, aggiungere note alle sessioni e ricalibrarle dopo la misura.",
+      "releaseTag": "stable-pampa-sounds-v1.2.0",
+      "apkAsset": "pampa-sounds-1.2.0.apk",
+      "sizeBytes": 7193437,
+      "sha256": "9321987f3453bbac68da3a98e9b5e3ef3fea4d2b4ebda4d34b52ce525f33460c"
     },
     "history": [
+      {
+        "version": "1.1.2",
+        "releaseDate": "2026-11-05",
+        "changelog": "Corretto il problema che lasciava vuoti i pulsanti della barra durante il cambio pagina: le icone ora scompaiono e ricompaiono con la dissolvenza prevista.",
+        "releaseTag": "stable-pampa-sounds-v1.1.2",
+        "apkAsset": "pampa-sounds-1.1.2.apk",
+        "sizeBytes": 3275071
+      },
       {
         "version": "1.1.1",
         "releaseDate": "2026-11-03",
