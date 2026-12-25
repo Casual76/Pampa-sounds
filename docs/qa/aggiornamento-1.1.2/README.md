@@ -6,7 +6,7 @@
 | APK | Codice | SHA-256 |
 |---|---|---|
 | [`pampa-sounds-1.1.2.apk`](https://github.com/Casual76/Pampa-sounds/releases/download/stable-pampa-sounds-v1.1.2/pampa-sounds-1.1.2.apk) | 6 | `0f5c5d33125ff19a0902f74666432b6b2070419694bb53bdb6eb84749af8fef4` |
-| `D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-release-signed.apk` | 8 | `1782cc95dc09059724c537b1f8d07f541a1a979bfb71e3c08b081adcbc4056b3` |
+| `D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-ds117-release-signed.apk` | 8 | `a8a9f7dc068892e45b5bdd847d7243e5b98e150ec8107858e458fd15be0acc4d` |
 
 L'APK della 1.2.0 si legge e basta: non si sposta, non si rinomina, non si ricostruisce.
 
@@ -16,7 +16,7 @@ L'APK della 1.2.0 si legge e basta: non si sposta, non si rinomina, non si ricos
 $E = "emulator-5554"            # controllare con: adb devices
 $P = "dev.pampa.pampasounds"
 $Q = "D:\pampa-sounds-qa\aggiornamento-1.1.2"
-$NEW = "D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-release-signed.apk"
+$NEW = "D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-ds117-release-signed.apk"
 New-Item -ItemType Directory -Force "$Q\prima","$Q\dopo" | Out-Null
 Invoke-WebRequest "https://github.com/Casual76/Pampa-sounds/releases/download/stable-pampa-sounds-v1.1.2/pampa-sounds-1.1.2.apk" -OutFile "$Q\pampa-sounds-1.1.2.apk"
 Invoke-WebRequest "https://raw.githubusercontent.com/Casual76/Pampa-sounds/t3/fluid-engine-r35-migration/docs/qa/aggiornamento-1.1.2/confronta.py" -OutFile "$Q\confronta.py"
@@ -89,6 +89,20 @@ adb -s $E logcat -b crash -d                      # atteso: niente su dev.pampa.
 adb -s $E uninstall $P                            # solo sull'emulatore
 adb -s $E shell cmd uimode night no               # se era stato cambiato
 ```
+
+## 5 · Prima installazione (1 minuto)
+
+Con DataStore 1.1.1 l'app poteva chiudersi alla primissima apertura; il file firmato ha la 1.1.7.
+
+```powershell
+adb -s $E logcat -b crash -c
+adb -s $E install $NEW
+1..5 | ForEach-Object { adb -s $E shell pm clear $P; adb -s $E shell monkey -p $P -c android.intent.category.LAUNCHER 1; Start-Sleep 6 }
+adb -s $E logcat -b crash -d                      # atteso: niente su dev.pampa.pampasounds
+adb -s $E uninstall $P
+```
+
+Atteso: ogni volta si apre col foglio di benvenuto.
 
 ## Esito
 
