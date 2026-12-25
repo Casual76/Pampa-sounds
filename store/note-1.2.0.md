@@ -25,3 +25,9 @@ All'uscita l'Account Pampa è chiuso per il pubblico: niente di questo va nelle 
 Il rumore intorno a te, in decibel. Misura, spettro e storico, con l'audio che non lascia mai il telefono.
 
 Scena da girare con la R39.4: il fonometro che reagisce a un suono vero.
+
+## Film di lancio
+Le tre novità che si vedono a schermo; la prima compare accanto al nome.
+1. Vedi il rumore salire e cambiare colore
+2. I decibel anche sulla schermata Home
+3. Ogni misura diventa un'immagine da condividere
