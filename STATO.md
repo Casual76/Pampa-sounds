@@ -1,6 +1,6 @@
-# Stato Migrazione — Pampa Sounds → Fluid Engine 4.0 (R39.4)
+# Stato — Pampa Sounds 1.2.0 pubblicata, su Fluid Engine 4.0 (R39.4)
 
-**Ultimo aggiornamento:** 2026-12-25  
+**Ultimo aggiornamento:** 2026-12-25 (sera)  
 **Ramo:** `t3/fluid-engine-r35-migration`  
 **Submodule `engine/`:** `8ba111a768f9d6b7e8a6a01b7e440d30fae4619e` (tag `v4.0.0-r39.4`)
 
@@ -65,24 +65,24 @@ APK debug da `ac95bf0`. Nessun crash o ANR, valori del tablet invariati; tastier
 
 Non verificati sul tablet con la R39: orizzontale e testo al 200% (coperti da Robolectric e già verificati su R36), «Annulla» in Calibrazione.
 
-## Prossimi passi per la grande uscita
-**Non pubblicare nessun APK con codice 7**, né quello su R36 né quello su R39.1, e nemmeno i primi due con codice 8 (vedi il punto 2). L'uscita sarà sulla **R39.4**, uguale per tutte le app. Il giorno dipende dal trailer. Da ora solo correzioni.
+## Pubblicata: 1.2.0 (25/12/2026, 20:22)
+Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine v4 insieme alle altre app.
 
-1. ✅ R39.4 agganciata il 25/12, con gli inviti all'account nascosti finché è chiuso. Chi è già entrato continua a vederli.
-   - Trailer: rifare le schermate con la R39.4 in una finestra del thread engine. Scena: il fonometro che reagisce a un suono vero. Quelle dell'8/12 vanno bene per il sito. Le immagini per il film di lancio sono già consegnate.
-2. ✅ **APK da pubblicare:** `D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-fluidglass-release-signed.apk`, firmato su `PC_fisso` il 25/12 dal commit `35a0b7b` (build da `clean`): codice 8, 7.193.437 byte, SHA-256 `9321987f3453bbac68da3a98e9b5e3ef3fea4d2b4ebda4d34b52ce525f33460c`. Firma v1/v2/v3 valida, stesso certificato della `1.1.2`. `probe` e `publish --dry-run` passati (`ready: true`). I commit successivi toccano solo documenti: se cambia il codice, la firma va rifatta.
-   - **Superati, non pubblicare** (anche loro codice 8):
-     - `pampa-sounds-1.2.0-r39.4-release-signed.apk`, SHA-256 `1782cc95…4056b3`: ha DataStore 1.1.1, che può chiudere l'app alla primissima apertura dopo una nuova installazione.
-     - `pampa-sounds-1.2.0-r39.4-ds117-release-signed.apk`, SHA-256 `a8a9f7dc…0acc4d`: chiama ancora «Liquid Glass» il nostro Fluid Glass.
-   - **`mapping.txt` di questo APK** (per leggere i crash): `D:\pampa-uscita\apk\mapping\pampa-sounds.txt`, `pg_map_id` `bf182a98…2029`, lo stesso scritto dentro l'APK. A ogni firma va copiato subito da `%LOCALAPPDATA%\PampaSounds\build\app\outputs\mapping\release\`: il `clean` successivo lo cancella.
-   - DataStore 1.1.7 è fissata in `versions-app.gradle`; quando l'engine passa a una versione uguale o più nuova, quella riga si toglie.
-   - ✅ **Prove sull'emulatore, fatte dal thread engine il 25/12:** 20 installazioni da zero su 20, aggiornamento dalla `1.1.2` pubblica senza perdite ([copione](docs/qa/aggiornamento-1.1.2/README.md)), 0 crash. Resta da provare, solo dopo la pubblicazione, il tasto «Aggiorna» dentro la `1.1.2`.
-3. **Il giorno dell'uscita**, solo con il sì scritto di Alessio **e** il VIA del thread engine. Prima di allora nessuna pubblicazione e nessuna installazione.
-   1. Portare il ramo su `main` in avanzamento diretto e allineare `PC_fisso`: il manifest prende da `main` icona e schermate.
-   2. Ricontrollare lo SHA-256 dell'APK, poi ripetere il comando qui sotto con `--dry-run`.
-   3. Da `PC_fisso`, con `GH_TOKEN` preso da `gh auth token` solo per quel processo: `publisher.py publish --repo-root "C:\VibeCoded Projects\Pampa sounds" --channel stable --apk-path "D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-fluidglass-release-signed.apk" --changelog-file "C:\VibeCoded Projects\Pampa sounds\store\changelog-1.2.0.txt"`.
-   - Senza `--changelog-file` uscirebbe «Release 1.2.0». Non passare `note-1.2.0.md` intero: contiene le frasi sull'account da tenere da parte.
-   - Una pubblicazione su `stable` porta a 1.2.0 anche il canale `beta`: è il funzionamento normale.
-   4. Installare a mano sul telefono di Alessio, che ha la vecchia `1.2.0`.
+- **APK:** codice 8, commit e tag `35a0b7b` (`stable-pampa-sounds-v1.2.0`), 7.193.437 byte, SHA-256 `9321987f3453bbac68da3a98e9b5e3ef3fea4d2b4ebda4d34b52ce525f33460c`, riletto da GitHub uguale. Firmato da una build `clean` su `PC_fisso`, stesso certificato della `1.1.2`.
+- **Copia:** `D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-fluidglass-release-signed.apk`. Gli altri APK 1.2.0 in quella cartella (codice 7, `1782cc95…`, `a8a9f7dc…`) sono superati.
+- **`mapping.txt`** (per leggere i crash): `D:\pampa-uscita\apk\mapping\pampa-sounds.txt`, `pg_map_id` `bf182a98…2029`, lo stesso scritto dentro l'APK. A ogni firma va copiato subito da `%LOCALAPPDATA%\PampaSounds\build\app\outputs\mapping\release\`: il `clean` successivo lo cancella.
+- **Prove sull'emulatore, fatte dal thread engine:** 20 installazioni da zero su 20, [aggiornamento dalla `1.1.2`](docs/qa/aggiornamento-1.1.2/README.md) senza perdite, 0 crash. Dopo la pubblicazione, dalla `1.1.2` col catalogo vero: installa, si apre, il ritocco di +1,0 dB resta.
+- `main` è avanti del commit del publisher (`865138b`): sempre `git fetch` prima di spingere, mai forzare.
 
-Note di versione: [`store/changelog-1.2.0.txt`](store/changelog-1.2.0.txt) (testo pubblico) e [`store/note-1.2.0.md`](store/note-1.2.0.md) (bozza completa).
+**Telefono di Alessio:** ha la vecchia `1.2.0` di prova (codice 7). Il nome della versione è lo stesso, quindi l'aggiornamento non viene proposto: va installata a mano, sopra.
+
+## Prossimo giro
+Niente è ancora iniziato. Nessuna versione decisa.
+
+1. **Aggiornamento dentro l'app: due intoppi, presenti anche nella 1.2.0** (visti sulla `1.1.2`, controllati nel codice il 25/12). Stanno nell'engine e valgono per tutte le app che lo usano:
+   - *Dopo l'aggiornamento l'app non si riapre.* Android chiude il processo e nessuno ascolta `MY_PACKAGE_REPLACED` per questo. Da Android 10 un'app in background non può aprirsi da sola: la strada è una notifica «aggiornata, tocca per aprire». Funzionerebbe già nel passaggio dalla 1.2.0 alla successiva, perché il ricevitore gira nella versione nuova.
+   - *Dopo il primo consenso resta «Apri impostazioni».* `FluidUpdateController` resta su `NeedsPermission` e al ritorno nessuno ricontrolla `canRequestPackageInstalls()`. Un secondo tocco scarica e installa. Chi ha la 1.2.0 lo vedrà ancora una volta: la correzione vale dalla versione dopo.
+2. **Icona nuova:** richiesta dal thread engine per il primo aggiornamento, ma non risulta un disegno per Pampa Sounds. In attesa del file.
+3. **DataStore 1.1.7** è fissata in `versions-app.gradle`: quando l'engine passa a una versione uguale o più nuova, quella riga si toglie.
+4. **`FluidGauge`** a 360 dp col testo al 200%: la legenda perde il valore della seconda soglia. In lista per la R40.
+5. **Prima di aprire l'account al pubblico:** rivedere i limiti della sincronizzazione qui sopra, e rimettere le frasi tenute da parte in [`store/note-1.2.0.md`](store/note-1.2.0.md).
