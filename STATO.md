@@ -70,7 +70,13 @@ Non verificati sul tablet con la R39: orizzontale e testo al 200% (coperti da Ro
 
 1. ✅ R39.4 agganciata il 25/12, con gli inviti all'account nascosti finché è chiuso. Chi è già entrato continua a vederli.
    - Trailer: rifare le schermate con la R39.4 in una finestra del thread engine. Scena: il fonometro che reagisce a un suono vero. Quelle dell'8/12 vanno bene per il sito. Le immagini per il film di lancio sono già consegnate.
-2. Su `PC_fisso`: build release partendo da `clean`, firma con `pampa.jks`, `apksigner`, `publisher.py --dry-run`; registrare lo SHA-256 qui.
-3. Solo con il sì scritto di Alessio **e** il VIA del thread engine: portare il ramo su `main` in fast-forward e lanciare `publish --channel stable` da `PC_fisso`. Prima di allora nessuna pubblicazione e nessuna installazione.
+2. ✅ APK firmato su `PC_fisso` il 25/12 dal commit `549b53d` (build da `clean`): codice 8, 7.225.746 byte, SHA-256 `1782cc95dc09059724c537b1f8d07f541a1a979bfb71e3c08b081adcbc4056b3`. Firma v1/v2/v3 valida, stesso certificato della `1.1.2`. `probe` e `publish --dry-run` passati (`ready: true`). Copia in `D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-release-signed.apk`. I commit successivi a `549b53d` toccano solo documenti: se cambia il codice, la firma va rifatta.
+3. **Il giorno dell'uscita**, solo con il sì scritto di Alessio **e** il VIA del thread engine. Prima di allora nessuna pubblicazione e nessuna installazione.
+   1. Portare il ramo su `main` in avanzamento diretto e allineare `PC_fisso`: il manifest prende da `main` icona e schermate.
+   2. Ricontrollare lo SHA-256 dell'APK, poi ripetere il comando qui sotto con `--dry-run`.
+   3. Da `PC_fisso`, con `GH_TOKEN` preso da `gh auth token` solo per quel processo: `publisher.py publish --repo-root "C:\VibeCoded Projects\Pampa sounds" --channel stable --apk-path "D:\pampa-sounds-qa\pampa-sounds-1.2.0-r39.4-release-signed.apk" --changelog-file "C:\VibeCoded Projects\Pampa sounds\store\changelog-1.2.0.txt"`.
+   - Senza `--changelog-file` uscirebbe «Release 1.2.0». Non passare `note-1.2.0.md` intero: contiene le frasi sull'account da tenere da parte.
+   - Una pubblicazione su `stable` porta a 1.2.0 anche il canale `beta`: è il funzionamento normale.
+   4. Installare a mano sul telefono di Alessio, che ha la vecchia `1.2.0`.
 
-Note di versione in bozza: [`store/note-1.2.0.md`](store/note-1.2.0.md).
+Note di versione: [`store/changelog-1.2.0.txt`](store/changelog-1.2.0.txt) (testo pubblico) e [`store/note-1.2.0.md`](store/note-1.2.0.md) (bozza completa).
