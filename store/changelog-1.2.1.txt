@@ -1,1 +1,1 @@
-Corregge «Seleziona tutto» nello Storico: se cambiavi filtro dopo aver selezionato, «Elimina» poteva prendere anche sessioni che non avevi scelto. Ora elimina solo quelle selezionate, e il numero nella conferma è sempre quello giusto.
+Corregge un difetto nello Storico: se usavi «Seleziona tutto» e poi cambiavi filtro, «Elimina» poteva cancellare anche sessioni che non avevi scelto. Ora cancella solo quelle selezionate, anche se nel frattempo arriva una misura nuova.

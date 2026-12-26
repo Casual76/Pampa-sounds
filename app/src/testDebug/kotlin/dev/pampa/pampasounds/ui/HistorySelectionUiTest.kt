@@ -178,6 +178,46 @@ class HistorySelectionUiTest {
     assertRemaining(a, b)
   }
 
+  /** The chosen session disappears under the open confirmation: it closes, and must not come back for the next choice. */
+  private fun assertConfirmationIsNotReusedFor(gone: Long, chosen: Long, untouched: Long) {
+    runBlocking { repository.delete(gone) }
+    compose.waitUntil(timeoutMillis = 5_000L) { compose.onAllNodes(hasText(title)).fetchSemanticsNodes().isEmpty() }
+    tap("Sala B")
+    assertCount(1)
+    compose.onNode(hasText(title)).assertDoesNotExist()
+    tap(delete)
+    assertConfirmation(1)
+    confirm()
+    assertRemaining(chosen, untouched)
+  }
+
+  @Test fun openConfirmationIsNotReusedForAnotherChoice() {
+    val a = insert("Sala A")
+    val b = insert("Sala B")
+    val c = insert("Sala C")
+    showHistory()
+    tap("Seleziona")
+    tap("Sala A")
+    tap(delete)
+    assertConfirmation(1)
+    assertConfirmationIsNotReusedFor(gone = a, chosen = b, untouched = c)
+  }
+
+  @Test fun confirmationOpenAtRecreationIsNotReusedForAnotherChoice() {
+    val a = insert("Sala A")
+    val b = insert("Sala B")
+    val c = insert("Sala C")
+    showHistory()
+    tap("Seleziona")
+    tap("Sala A")
+    tap(delete)
+    assertConfirmation(1)
+    compose.activityRule.scenario.recreate()
+    showHistory()
+    assertConfirmation(1)
+    assertConfirmationIsNotReusedFor(gone = a, chosen = b, untouched = c)
+  }
+
   @Test fun hiddenSelectionsAreExcludedFromBarConfirmationAndDeletion() {
     val a = insert("Sala A", "Porta chiusa")
     val b = insert("Sala B")
