@@ -77,18 +77,16 @@ Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine 
 **Telefono di Alessio:** ha la vecchia `1.2.0` di prova (codice 7). Il nome della versione è lo stesso, quindi l'app non propone la nuova: va installata a mano, sopra. Il thread engine verifica come si comporta lo Store e glielo scrive una volta sola per tutte le app.
 
 ## Prossimo giro
-**Prossima versione: 1.2.1, sulla R39.5** (non ancora uscita il 25/12). Davanti a tutto il punto 4, protezione delle misure; con lei il punto 5. La pubblicazione vuole sempre il sì scritto di Alessio e il VIA del thread engine.
+**Prossima versione: 1.2.1, piccola, sulla R39.4** (deciso il 26/12 col thread engine): corregge una cancellazione di sessioni mai scelte. Protezione delle misure (punto 4) e sincronizzazione (punto 5) sono nella 1.2.2. La pubblicazione vuole sempre il sì scritto di Alessio e il VIA del thread engine.
 
-**Stato al 26/12, notte.** Via libera di Alessio ad Astra fino alle 24:00 del 26/12. Quattro riletture finite, quattro pacchetti di correzioni in scrittura, **niente ancora compilato** (build dalle 8:00):
+**Stato al 26/12, notte.** Tutto scritto e riletto, **niente ancora compilato** (build dalle 8:00). Due versioni:
 
-| Pacchetto | Dove |
-|---|---|
-| Misura, salvataggio, copie (punti 4 e 5, più i difetti A sotto) | cartella di lavoro principale, sopra la bozza, senza commit |
-| Storico e pagina della sessione | copia separata, ramo suo |
-| Grafici per TalkBack, etichette OSHA, calibrazione, widget | copia separata, ramo suo |
-| Calcoli, file importati, CSV | copia separata, ramo suo |
+| Versione | Ramo locale | Contenuto |
+|---|---|---|
+| **1.2.1** (codice 9, R39.4) | `release/1.2.1` | «Seleziona tutto» elimina solo ciò che si è scelto; l'eliminazione non si interrompe uscendo dalla pagina; le novità della 1.2.0 non si riaprono |
+| **1.2.2** | `integrazione/1.2.2` (parte dalla 1.2.1) | misura, salvataggio e copie; Storico e sessione; grafici per TalkBack, etichette OSHA, calibrazione, widget; calcoli, file importati, CSV |
 
-Poi: unione, un solo giro di prove, rilettura di un modello diverso da Astra. La guardia del database resta in attesa della E-326.
+La 1.2.2 aspetta la **E-326** dell'engine al posto di `DatabaseGuard.kt`, che è un segnaposto: **niente push del ramo finché c'è**. Copie di sicurezza e file rovinato sono quindi nella 1.2.2, non nella 1.2.1. Da guardare a occhio: finestra «Rinomina» come prima, PDF su un Android vero.
 
 **Difetti trovati nella 1.2.0 e ricontrollati nel codice (in correzione):**
 - *A, misura e salvataggio:* memoria piena a metà misura lascia un buco nascosto; due sessioni possono avere lo stesso identificativo e la nuova sovrascrive la vecchia (orologio indietro, importazione in corso); chiusura non in un'unica operazione; l'ultimo ottavo di secondo non entra in Leq e picco e l'ultimo secondo incompleto non entra nella dose; sessione recuperata con percentili e picco calcolati diversamente; ritocco cambiato a misura in corso o dopo lo stop; fine precedente all'inizio se l'orologio torna indietro; misura sotto i 3 secondi scartata senza dirlo; riquadro e widget fermi su un valore vecchio.
