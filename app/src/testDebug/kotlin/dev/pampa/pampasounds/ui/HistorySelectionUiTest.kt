@@ -1,5 +1,6 @@
 package dev.pampa.pampasounds.ui
 
+import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,6 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -115,7 +117,11 @@ class HistorySelectionUiTest {
   }
 
   private fun assertRemaining(deleted: Long, vararg expected: Long) {
-    compose.waitUntil(timeoutMillis = 5_000L) { runBlocking { repository.observeDetail(deleted).first() == null } }
+    compose.waitUntil(timeoutMillis = 5_000L) {
+      // The deletion runs in the scope of the app, on the real main thread: the test clock does not drive it.
+      shadowOf(Looper.getMainLooper()).idle()
+      runBlocking { repository.observeDetail(deleted).first() == null }
+    }
     val ids = runBlocking { repository.observeFinished().first().map { it.session.id } }
     assertEquals(expected.size, ids.size)
     assertEquals(expected.toSet(), ids.toSet())
