@@ -79,7 +79,28 @@ Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine 
 ## Prossimo giro
 **Prossima versione: 1.2.1, sulla R39.5** (non ancora uscita il 25/12). Davanti a tutto il punto 4, protezione delle misure; con lei il punto 5. La pubblicazione vuole sempre il sì scritto di Alessio e il VIA del thread engine.
 
-**Stato al 25/12 sera:** codice e prove dei punti 4 e 5 scritti ma **mai compilati**, nella cartella di lavoro e in `/home/builder/pampa-sounds-prove/1.2.1-bozza-non-compilata.patch` sulla Cloud VM. Build dalle 8:00 del 26/12, poi revisione di un modello diverso.
+**Stato al 26/12, notte.** Via libera di Alessio ad Astra fino alle 24:00 del 26/12. Quattro riletture finite, quattro pacchetti di correzioni in scrittura, **niente ancora compilato** (build dalle 8:00):
+
+| Pacchetto | Dove |
+|---|---|
+| Misura, salvataggio, copie (punti 4 e 5, più i difetti A sotto) | cartella di lavoro principale, sopra la bozza, senza commit |
+| Storico e pagina della sessione | copia separata, ramo suo |
+| Grafici per TalkBack, etichette OSHA, calibrazione, widget | copia separata, ramo suo |
+| Calcoli, file importati, CSV | copia separata, ramo suo |
+
+Poi: unione, un solo giro di prove, rilettura di un modello diverso da Astra. La guardia del database resta in attesa della E-326.
+
+**Difetti trovati nella 1.2.0 e ricontrollati nel codice (in correzione):**
+- *A, misura e salvataggio:* memoria piena a metà misura lascia un buco nascosto; due sessioni possono avere lo stesso identificativo e la nuova sovrascrive la vecchia (orologio indietro, importazione in corso); chiusura non in un'unica operazione; l'ultimo ottavo di secondo non entra in Leq e picco e l'ultimo secondo incompleto non entra nella dose; sessione recuperata con percentili e picco calcolati diversamente; ritocco cambiato a misura in corso o dopo lo stop; fine precedente all'inizio se l'orologio torna indietro; misura sotto i 3 secondi scartata senza dirlo; riquadro e widget fermi su un valore vecchio.
+- *B, Storico e sessione:* **«Seleziona tutto» con un filtro, poi tolto, elimina tutto lo Storico**; bozza di nota o nome persa; sul tablet titolo di una sessione con il grafico di un'altra; pagina in caricamento per sempre se la sessione è eliminata altrove; esportazione persa ruotando.
+- *C, accessibilità ed etichette:* quattro grafici muti con TalkBack; «NIOSH» scritto anche con OSHA; calibrazione bloccata se aperta prima della prima lettura; spettro vuoto per i file grezzi.
+- *D, calcoli e file:* massimi Fast e Slow guardati solo ogni 125 ms; frazione finale contata come un secondo intero di dose; bande a terzi d'ottava in base 2 invece che in base 10; file oltre le due ore tagliati senza avviso; CSV senza una colonna che fa fallire tutto il gruppo; CSV di file grezzi riletto come dB SPL.
+
+**Decisioni che servono da Alessio (non iniziate):**
+1. *Microfono preso da una telefonata o da un'altra app:* oggi quei secondi entrano come silenzio e abbassano il Leq (circa 3 dB se dura quanto la misura). Proposta: non contarli e scrivere nella sessione quanto è mancato.
+2. *Soglia OSHA:* il codice conta da 80 dB, il limite di legge (PEL) da 90 dB. Proposta: 90 dB. Le dosi già salvate restano come sono finché non si ricalibra.
+
+**Rimandati, non in una versione correttiva:** pesature A e C troppo basse vicino al limite della frequenza di campionamento (a 48 kHz circa −6 dB a 16 kHz, a 8 e 22 kHz molto di più); dose ricalibrata su un altro dispositivo, che parte da una traccia ridotta; cambio di microfono durante la misura (serve un dispositivo); posizione del cursore e spettro congelato persi ruotando.
 
 1. **Aggiornamento dentro l'app: due intoppi, presenti anche nella 1.2.0** (visti sulla `1.1.2`, controllati nel codice il 25/12). Stanno nell'engine e valgono per tutte le app che lo usano: **li corregge il thread Fluid engine v4 nella R40, qui non si cambia niente.**
    - **`E-302`** · *Dopo l'aggiornamento l'app non si riapre.* Android chiude il processo e nessuno ascolta `MY_PACKAGE_REPLACED` per questo. Da Android 10 un'app in background non può aprirsi da sola: la strada è una notifica «aggiornata, tocca per aprire». Funzionerebbe già nel passaggio dalla 1.2.0 alla successiva, perché il ricevitore gira nella versione nuova.
