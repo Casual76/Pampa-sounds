@@ -115,7 +115,7 @@ class HistorySelectionUiTest {
   }
 
   private fun assertRemaining(deleted: Long, vararg expected: Long) {
-    compose.waitUntil(timeoutMillis = 5_000L) { runBlocking { repository.getById(deleted) == null } }
+    compose.waitUntil(timeoutMillis = 5_000L) { runBlocking { repository.observeDetail(deleted).first() == null } }
     val ids = runBlocking { repository.observeFinished().first().map { it.session.id } }
     assertEquals(expected.size, ids.size)
     assertEquals(expected.toSet(), ids.toSet())
