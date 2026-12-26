@@ -83,10 +83,10 @@ Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine 
 
 | Versione | Ramo | Contenuto | Prove |
 |---|---|---|---|
-| **1.2.1** (codice 9, R39.4) | `release/1.2.1`, su origin, punta `8f32f96` | «Seleziona tutto» elimina solo ciò che si è scelto; l'eliminazione non si interrompe uscendo dalla pagina; le novità della 1.2.0 non si riaprono | 139 prove: 130 verdi nel giro completo, le 9 nuove verdi dopo averne corretto l'attesa, e rosse con lo Storico della 1.2.0. Build di uscita riuscita. **Pronta per la firma sul PC** |
+| **1.2.1** (codice 9, R39.4) | `release/1.2.1`, su origin, punta `8f32f96` | «Seleziona tutto» elimina solo ciò che si è scelto; l'eliminazione non si interrompe uscendo dalla pagina; le novità della 1.2.0 non si riaprono | 139 prove: 130 verdi nel giro completo, le 9 nuove verdi dopo averne corretto l'attesa, e rosse con lo Storico della 1.2.0. Build di uscita riuscita. **Consegnata al thread engine il 26/12 alle 13:51**: la firma lui sul PC, la prova sull'emulatore (aggiornamento dalla 1.2.0 con dati, e selezione con filtro tolto) e fa lui la domanda ad Alessio |
 | **1.2.2** | `integrazione/1.2.2`, solo locale, parte dalla 1.2.1 | misura, salvataggio e copie; Storico e sessione; grafici per TalkBack, etichette OSHA, calibrazione, widget; calcoli, file importati, CSV | 260 su 260 verdi, lint completo a 0 errori, build di uscita riuscita. Controprova: sei difetti rimessi apposta, tutti scoperti (gli identificativi uguali hanno due protezioni: si vede solo togliendole entrambe). Finestra «Rinomina» identica alla vecchia al pixel |
 
-**Alla 1.2.2 mancano:** la **E-326** dell'engine al posto di `DatabaseGuard.kt`, che è un segnaposto (**niente push del ramo finché c'è**); le due decisioni di Alessio qui sotto; un Android vero per il PDF e per l'aggiornamento con dati dentro.
+**Alla 1.2.2 mancano:** la **E-326** dell'engine al posto di `DatabaseGuard.kt`, che è un segnaposto (**niente push del ramo finché c'è**). Arriva con la **R40 (4.1.0)**, modulo facoltativo `engine-sqlite`: il 26/12 non è ancora verde, il thread engine manda il tag o un pacchetto. La 1.2.2 passa quindi alla R40: rivedere i punti 1, 3 e 7 qui sotto. Mancano anche le due decisioni di Alessio qui sotto; un Android vero per il PDF e per l'aggiornamento con dati dentro.
 
 **Nella 1.2.1 `lintDebug` dà 9 errori**, tutti in righe della 1.2.0; il lint obbligatorio per l'uscita passa. Fino alla 1.2.0 si controllava solo quello.
 
