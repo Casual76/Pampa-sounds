@@ -1,6 +1,6 @@
-# Stato — Pampa Sounds 1.2.0 pubblicata, su Fluid Engine 4.0 (R39.4)
+# Stato — Pampa Sounds 1.2.1 pubblicata, su Fluid Engine 4.0 (R39.4)
 
-**Ultimo aggiornamento:** 2026-12-25 (sera)  
+**Ultimo aggiornamento:** 2026-12-26 (sera)  
 **Ramo:** `t3/fluid-engine-r35-migration`  
 **Submodule `engine/`:** `8ba111a768f9d6b7e8a6a01b7e440d30fae4619e` (tag `v4.0.0-r39.4`)
 
@@ -65,6 +65,14 @@ APK debug da `ac95bf0`. Nessun crash o ANR, valori del tablet invariati; tastier
 
 Non verificati sul tablet con la R39: orizzontale e testo al 200% (coperti da Robolectric e già verificati su R36), «Annulla» in Calibrazione.
 
+## Pubblicata: 1.2.1 (26/12/2026, 16:55)
+Sì scritto di Alessio del 26/12 («Sì, tutte e cinque»), raccolto dal thread Fluid engine v4.
+
+- **APK:** codice 9, commit e tag `8f32f96` (`stable-pampa-sounds-v1.2.1`), 7.193.433 byte, SHA-256 `54b41f97fdd1a2ec3ed7e376c61de29f5a6d8ef92604779d8375b19836107d66`. Tag, peso e impronta ricontrollati su GitHub dalla VM. Copia: `D:\pampa-sounds-qa\pampa-sounds-1.2.1-r39.4-release-signed.apk`.
+- **Che cosa corregge:** «Seleziona tutto» elimina solo le sessioni scelte; l'eliminazione non si interrompe uscendo dalla pagina; le novità della 1.2.0 non si riaprono.
+- `main` è a `10367af` (manifest scritto dal publisher). Questo ramo e `integrazione/1.2.2` lo contengono già.
+- **Da provare ancora (thread di pubblicazione, sul PC):** il tasto «Aggiorna» dentro la 1.2.0 verso la 1.2.1. L'emulatore era occupato.
+
 ## Pubblicata: 1.2.0 (25/12/2026, 20:22)
 Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine v4 insieme alle altre app.
 
@@ -77,13 +85,13 @@ Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine 
 **Telefono di Alessio:** ha la vecchia `1.2.0` di prova (codice 7). Il nome della versione è lo stesso, quindi l'app non propone la nuova: va installata a mano, sopra. Il thread engine verifica come si comporta lo Store e glielo scrive una volta sola per tutte le app.
 
 ## Prossimo giro
-**Prossima versione: 1.2.1, piccola, sulla R39.4** (deciso il 26/12 col thread engine): corregge una cancellazione di sessioni mai scelte. Protezione delle misure (punto 4) e sincronizzazione (punto 5) sono nella 1.2.2. La pubblicazione vuole sempre il sì scritto di Alessio e il VIA del thread engine.
+**Prossima versione: 1.2.2, sulla R40.** Contiene la protezione delle misure (punto 4), le correzioni qui sotto e la sincronizzazione (punto 5). La pubblicazione vuole sempre il sì scritto di Alessio e il VIA del thread engine.
 
-**Stato al 26/12, mattina.**
+**Stato al 26/12, sera.**
 
 | Versione | Ramo | Contenuto | Prove |
 |---|---|---|---|
-| **1.2.1** (codice 9, R39.4) | `release/1.2.1`, su origin, punta `8f32f96` | «Seleziona tutto» elimina solo ciò che si è scelto; l'eliminazione non si interrompe uscendo dalla pagina; le novità della 1.2.0 non si riaprono | 139 prove: 130 verdi nel giro completo, le 9 nuove verdi dopo averne corretto l'attesa, e rosse con lo Storico della 1.2.0. Build di uscita riuscita. **Consegnata al thread engine il 26/12 alle 13:51**: la firma lui sul PC, la prova sull'emulatore (aggiornamento dalla 1.2.0 con dati, e selezione con filtro tolto) e fa lui la domanda ad Alessio |
+| **1.2.1** (codice 9, R39.4) | `main` | vedi «Pubblicata: 1.2.1» | **Pubblicata** |
 | **1.2.2** | `integrazione/1.2.2`, solo locale, parte dalla 1.2.1 | misura, salvataggio e copie; Storico e sessione; grafici per TalkBack, etichette OSHA, calibrazione, widget; calcoli, file importati, CSV | 260 su 260 verdi, lint completo a 0 errori, build di uscita riuscita. Controprova: sei difetti rimessi apposta, tutti scoperti (gli identificativi uguali hanno due protezioni: si vede solo togliendole entrambe). Finestra «Rinomina» identica alla vecchia al pixel |
 
 **Alla 1.2.2 mancano:** la **E-326** dell'engine al posto di `DatabaseGuard.kt`, che è un segnaposto (**niente push del ramo finché c'è**). Arriva con la **R40 (4.1.0)**, modulo facoltativo `engine-sqlite`: il 26/12 non è ancora verde, il thread engine manda il tag o un pacchetto. La 1.2.2 passa quindi alla R40: rivedere i punti 1, 3 e 7 qui sotto. Mancano anche le due decisioni di Alessio qui sotto; un Android vero per il PDF e per l'aggiornamento con dati dentro.
@@ -125,4 +133,9 @@ Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine 
    - *Registro ripartito vuoto:* non cancella niente, perché prima si riscrivono le sessioni del telefono. Però le riscrive con l'ora di adesso: un nome o una calibrazione cambiati nel frattempo su un altro dispositivo potrebbero essere coperti. Da provare; il rimedio sarebbe leggere prima di riscrivere.
 7. **DataStore 1.1.7** è fissata in `versions-app.gradle`: quando l'engine passa a una versione uguale o più nuova, quella riga si toglie.
 8. **`FluidGauge`** a 360 dp col testo al 200%: la legenda perde il valore della seconda soglia. In lista per la R40.
-9. **Prima di aprire l'account al pubblico:** rivedere i limiti della sincronizzazione qui sopra, e rimettere le frasi tenute da parte in [`store/note-1.2.0.md`](store/note-1.2.0.md).
+9. **Titolo dello Storico sopra «N sessioni salvate»** (visto il 26/12 sulla 1.2.1, riprodotto lo stesso giorno sulla VM). **È dell'engine e qui non si cambia niente:** segnalato al thread Fluid engine v4 per la R40.
+   - *Dove:* solo sul tablet in orizzontale, fra circa 42 e 54 dp di scorrimento. Sul telefono e sul tablet in verticale la riga piccola non sale nella barra. Lo stesso engine e le stesse righe ci sono nella 1.2.0.
+   - *A pagina ferma no:* a dito staccato il titolo va al suo posto.
+   - *Causa:* in `FluidToolbarTopRow` (`FluidScreen.kt`) il sottotitolo agganciato sta già nella posizione d'arrivo e la sua opacità cresce fin dall'inizio, mentre il titolo è ancora in viaggio e gli passa sopra. `FluidPageAnchoredBar.kt` ha la stessa regola.
+   - *Prove:* `/home/builder/pampa-sounds-prove/2026-12-26/titolo/` sulla VM.
+10. **Prima di aprire l'account al pubblico:** rivedere i limiti della sincronizzazione qui sopra, e rimettere le frasi tenute da parte in [`store/note-1.2.0.md`](store/note-1.2.0.md).
