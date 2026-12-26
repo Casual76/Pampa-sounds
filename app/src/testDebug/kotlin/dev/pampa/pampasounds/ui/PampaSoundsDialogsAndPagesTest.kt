@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidFirstUseKeys
 import dev.antigravity.fluidengine.foundation.FluidFirstUseMemory
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
@@ -168,12 +169,26 @@ class PampaSoundsDialogsAndPagesTest {
     }
     compose.setContent {
       WithAppModalHost {
-        val welcome = rememberFluidWelcomeState(versionName = "1.2.0", hasNews = true, freshInstall = false, memory = memory)
+        val welcome = rememberFluidWelcomeState(versionName = WHATS_NEW_VERSION, hasNews = true, freshInstall = false, memory = memory)
         SoundsWelcomeSheet(welcome = welcome, onFinish = welcome::dismiss)
       }
     }
     waitForNode(hasText("Fluid Glass 4.0", substring = true))
     compose.onAllNodes(hasText("Liquid Glass", substring = true, ignoreCase = true)).assertCountEquals(0)
+  }
+
+  @Test
+  fun aCorrectiveReleaseDoesNotShowTheSameNewsAgain() {
+    val app = app()
+    // What 1.2.0 leaves on the phone once its news have been shown.
+    runBlocking { app.container.firstUseStore.write(FluidFirstUseKeys.welcomeSeen("app"), "1.2.0") }
+    compose.setContent {
+      PampaSoundsTheme(settings = EngineSettings(themeMode = ThemeMode.LIGHT)) { AppRoot(container = app.container) }
+    }
+    waitForNode(hasText(app.getString(R.string.tab_live)))
+    compose.mainClock.advanceTimeBy(3_000L)
+    compose.waitForIdle()
+    compose.onAllNodes(hasText(app.getString(R.string.whats_new_glass_title))).assertCountEquals(0)
   }
 
   @Test

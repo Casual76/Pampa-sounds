@@ -69,7 +69,6 @@ import dev.antigravity.fluidengine.ui.page.FluidPageTransition
 import dev.antigravity.fluidengine.ui.page.FluidTabPages
 import dev.antigravity.fluidengine.ui.page.rememberFluidPageHostState
 import dev.pampa.pampasounds.AppContainer
-import dev.pampa.pampasounds.BuildConfig
 import dev.pampa.pampasounds.LaunchCommand
 import dev.pampa.pampasounds.R
 import dev.pampa.pampasounds.audio.MeterService
@@ -210,7 +209,7 @@ fun AppRoot(
     }
 
     val welcome = rememberFluidWelcomeState(
-      versionName = BuildConfig.VERSION_NAME.removeSuffix("-debug"),
+      versionName = WHATS_NEW_VERSION,
       hasNews = true,
       hasWelcome = true,
       suppressed = launchedDirectly,
