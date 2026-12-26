@@ -19,6 +19,12 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Speed
 import dev.antigravity.fluidengine.ui.fluid.icons.Tune
 import dev.pampa.pampasounds.R
 
+/**
+ * The version the news in [SoundsWelcomeSheet] are about, not the version of the app: a corrective release must not show
+ * them again to those who have already read them. Change it together with the news.
+ */
+internal const val WHATS_NEW_VERSION = "1.2.0"
+
 @Composable
 internal fun SoundsWelcomeSheet(
   welcome: FluidWelcomeState,

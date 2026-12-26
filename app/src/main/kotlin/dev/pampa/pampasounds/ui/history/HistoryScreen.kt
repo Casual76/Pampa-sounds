@@ -42,6 +42,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSelect
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMark
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMode
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectionState
 import dev.antigravity.fluidengine.ui.fluid.FluidSwipeAction
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidNotificationHostState
 import dev.antigravity.fluidengine.ui.fluid.asContextAction
@@ -53,7 +55,6 @@ import dev.antigravity.fluidengine.ui.fluid.fluidSwipeActions
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.GraphicEq
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidSelectionState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidSwipeState
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidButtonRole
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidSelectionLabels
@@ -238,9 +239,11 @@ private fun HistoryListPane(
   var selectedFilter by rememberSaveable { mutableStateOf<String?>(null) }
   var sortOrder by rememberSaveable { mutableStateOf(HistorySort.Newest) }
   var selecting by rememberSaveable { mutableStateOf(false) }
-  val selectionState = rememberFluidSelectionState<Long>()
+  var selectionState by rememberSaveable(stateSaver = FluidSelectionState.saver<Long>()) {
+    mutableStateOf(FluidSelectionState<Long>())
+  }
   var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
-  var confirmBulkDelete by rememberSaveable { mutableStateOf(false) }
+  var pendingBulkIds by rememberSaveable { mutableStateOf<LongArray?>(null) }
   var activeConflictKey by rememberSaveable { mutableStateOf<String?>(null) }
 
   val todayTitle = stringResource(R.string.date_today_title)
@@ -267,14 +270,6 @@ private fun HistoryListPane(
     }
   }
 
-  // Exit selection mode cleanly if the list becomes empty.
-  LaunchedEffect(sessions?.size) {
-    if (sessions.isNullOrEmpty() && selecting) {
-      selectionState.clear()
-      selecting = false
-    }
-  }
-
   val trace = remember(isFront, slice.traceSeconds, prefs.weighting, slice.sessionId) {
     if (isFront) engine.trace.snapshot(prefs.weighting) else null
   }
@@ -293,10 +288,20 @@ private fun HistoryListPane(
     FluidSelectOption(HistorySort.HighestDose, stringResource(R.string.history_sort_dose)),
   )
 
-  val visibleIds = remember(filteredSessions) { filteredSessions?.map { it.session.id }.orEmpty() }
-  val selectedCount = selectionState.countIn(visibleIds.size)
+  val visibleIds = remember(filteredSessions) { filteredSessions?.mapTo(linkedSetOf()) { it.session.id }.orEmpty() }
   val selectedIds = remember(selectionState.mode, visibleIds) {
-    visibleIds.filter { selectionState.isSelected(it) }.toSet()
+    visibleIds.filterTo(linkedSetOf()) { selectionState.isSelected(it) }
+  }
+  val allSelected = selectedIds.isNotEmpty() && selectedIds.size == visibleIds.size
+  val pendingBulk = remember(pendingBulkIds) { pendingBulkIds?.toSet() }
+
+  // Wait for Room after restoration. Hidden or removed rows must not rejoin a later selection.
+  LaunchedEffect(visibleIds, sessions?.isEmpty()) {
+    val loaded = sessions ?: return@LaunchedEffect
+    selectionState.retainOnly(visibleIds)
+    if (loaded.isEmpty()) selecting = false
+    pendingDeleteId = pendingDeleteId?.takeIf { it in visibleIds }
+    if (pendingBulk != selectedIds) pendingBulkIds = null
   }
 
   val subtitle = sessions?.let { list ->
@@ -314,13 +319,16 @@ private fun HistoryListPane(
       if (selecting) {
         selection(
           state = selectionState,
-          count = selectedCount,
-          onSelectAll = if (visibleIds.isNotEmpty()) ({ selectionState.selectAll() }) else null,
+          count = selectedIds.size,
+          onSelectAll = if (visibleIds.isEmpty()) null else ({
+            if (allSelected) selectionState.clear()
+            else selectionState = FluidSelectionState(FluidSelectionMode.Explicit(visibleIds))
+          }),
           onDone = {
             selectionState.clear()
             selecting = false
           },
-          labels = selectionLabels,
+          labels = if (allSelected) selectionLabels.copy(selectAll = selectionLabels.deselectAll) else selectionLabels,
         ) {
           button(
             id = "bulk-delete",
@@ -329,8 +337,8 @@ private fun HistoryListPane(
             caption = deleteLabel,
             role = FluidButtonRole.Destructive,
             placement = FluidToolbarPlacement.BottomBar,
-            enabled = selectedCount > 0,
-            onClick = { confirmBulkDelete = true },
+            enabled = selectedIds.isNotEmpty(),
+            onClick = { pendingBulkIds = selectedIds.toLongArray() },
           )
         }
       } else {
@@ -546,22 +554,23 @@ private fun HistoryListPane(
         val id = item.session.id
         pendingDeleteId = null
         onSessionDeleted(setOf(id))
-        scope.launch { container.sessions.delete(id) }
+        container.appScope.launch { container.sessions.delete(id) }
       },
     )
   }
 
-  if (confirmBulkDelete && selectedIds.isNotEmpty()) {
+  // Cancel the alert if a target disappears. Never replace the set under an open confirmation.
+  if (pendingBulk != null && pendingBulk == selectedIds) {
     DeleteSessionAlert(
-      message = pluralStringResource(R.plurals.delete_sessions_bulk_message, selectedIds.size, selectedIds.size),
-      onDismiss = { confirmBulkDelete = false },
+      message = pluralStringResource(R.plurals.delete_sessions_bulk_message, pendingBulk.size, pendingBulk.size),
+      onDismiss = { pendingBulkIds = null },
       onConfirm = {
-        val ids = selectedIds
-        confirmBulkDelete = false
+        val ids = pendingBulk
+        pendingBulkIds = null
         selectionState.clear()
         selecting = false
         onSessionDeleted(ids)
-        scope.launch { container.sessions.deleteMany(ids) }
+        container.appScope.launch { container.sessions.deleteMany(ids) }
       },
     )
   }
