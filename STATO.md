@@ -135,7 +135,7 @@ Sì di Alessio: «Sì, pubblica tutto». L'ha pubblicata il thread Fluid engine 
 8. **`FluidGauge`** a 360 dp col testo al 200%: la legenda perde il valore della seconda soglia. In lista per la R40.
 9. **Titolo dello Storico sopra «N sessioni salvate»** (visto il 26/12 sulla 1.2.1, riprodotto lo stesso giorno sulla VM). **È dell'engine e qui non si cambia niente:** segnalato al thread Fluid engine v4 per la R40.
    - *Dove:* solo sul tablet in orizzontale, fra circa 42 e 54 dp di scorrimento. Sul telefono e sul tablet in verticale la riga piccola non sale nella barra. Lo stesso engine e le stesse righe ci sono nella 1.2.0.
-   - *A pagina ferma no:* a dito staccato il titolo va al suo posto.
+   - *Anche a pagina ferma, se lo scorrimento finisce a metà della corsa del titolo:* per esempio 4 sessioni su un tablet, dove la pagina è solo circa 50 dp più lunga dello schermo. Riprodotto a 1280 × 850 dp. Se c'è abbastanza da scorrere, a dito staccato il titolo va al suo posto.
    - *Causa:* in `FluidToolbarTopRow` (`FluidScreen.kt`) il sottotitolo agganciato sta già nella posizione d'arrivo e la sua opacità cresce fin dall'inizio, mentre il titolo è ancora in viaggio e gli passa sopra. `FluidPageAnchoredBar.kt` ha la stessa regola.
    - *Prove:* `/home/builder/pampa-sounds-prove/2026-12-26/titolo/` sulla VM.
 10. **Prima di aprire l'account al pubblico:** rivedere i limiti della sincronizzazione qui sopra, e rimettere le frasi tenute da parte in [`store/note-1.2.0.md`](store/note-1.2.0.md).
